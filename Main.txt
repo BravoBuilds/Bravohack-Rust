@@ -712,6 +712,7 @@ local function unload()
     unloaded = true
     State.KeyAuthorized = false
     State.MenuOpen = false
+    if UI.StopFeatures then UI.StopFeatures() end
     for _, conn in ipairs(connections) do conn:Disconnect() end
     table.clear(connections)
     UI.ScreenGui:Destroy()
@@ -827,6 +828,7 @@ task.spawn(function()
                 UI.KeyExpiryLabel.TextColor3 = remaining <= 300 and CONFIG.Colors.Red or CONFIG.Colors.Green
                 if remaining <= 0 then
                     State.KeyAuthorized = false
+                    if UI.StopFeatures then UI.StopFeatures() end
                     closeMenu()
                     KeyGate.Gui.Enabled = true
                     status("License expired. Enter a new key.", CONFIG.Colors.Red)
@@ -846,6 +848,913 @@ task.spawn(function()
     end)
     if not unloaded and ok and image then UI.ProfileImage.Image = image end
 end)
+
+-- DEGRADE feature controllers. Keep license code independent of gameplay state.
+do
+    local RunService = game:GetService("RunService")
+    local Lighting = game:GetService("Lighting")
+    local HttpService = game:GetService("HttpService")
+    local colors = CONFIG.Colors
+    local defaults = {
+        PlayerESP=false, SkeletonESP=false, Chams=false, Sleepers=false,
+        Lootbags=false, Crops=false, Vehicles=false, Ores=false, Airdrops=false,
+        Names=true, Distance=true, Health=true, Boxes=false, SkeletonGlow=true, SkeletonVisibility=false,
+        SkeletonThickness=2, ChamsOpacity=35, ESPDistance=1000, ObjectDistance=600, ESPHz=30, MaxObjects=150,
+        AimAssist=false, AimAlwaysOn=false, AimSnap=true, AimLock=true, AimTeamCheck=true, AimWallCheck=true,
+        AimPrediction=false, AimPredictionAmount=0.1, AimFOV=180, AimDistance=1000, AimSmooth=0.25, AimHead=true,
+        FOVCircle=false, Triggerbot=false, TriggerDelay=0.08, TriggerCooldown=0.2, TriggerFOV=12,
+        Crosshair=false, CrosshairSize=8,
+        Freecam=false, FreecamSpeed=55, FreecamSensitivity=0.28, CameraFOV=70, CustomFOV=false,
+        Fullbright=false, RemoveFog=false, DisableShadows=false, ReduceParticles=false, ParticleReduction=75,
+        LoopWalkSpeed=false, WalkSpeed=16, LoopJumpPower=false, JumpPower=50,
+        Sprint=false, SprintSpeed=32, SlowWalk=false, SlowWalkSpeed=8, InfiniteJump=false, BunnyHop=false, Noclip=false,
+        LowPerformance=false, UIScale=1,
+    }
+    local options = table.clone(defaults)
+    local refs, limits = {}, {}
+    local activeTab = "Visuals"
+    local statusText
+    local function tell(message)
+        if statusText then statusText.Text = message end
+    end
+    local function eligible()
+        return not unloaded and State.KeyAuthorized
+    end
+
+    local overlay = Instance.new("ScreenGui")
+    overlay.Name = "BravoHackDegradeOverlay"
+    overlay.ResetOnSpawn = false
+    overlay.IgnoreGuiInset = true
+    overlay.DisplayOrder = UI.ScreenGui.DisplayOrder - 1
+    overlay.Parent = PlayerGui
+    local function frame(parent, name, z)
+        local o=Instance.new("Frame")
+        o.Name=name
+        o.AnchorPoint=Vector2.new(0.5,0.5)
+        o.BackgroundTransparency=1
+        o.BorderSizePixel=0
+        o.Visible=false
+        o.ZIndex=z or 1
+        o.Parent=parent
+        return o
+    end
+    local function label(parent,text,size)
+        local o=Instance.new("TextLabel")
+        o.BackgroundTransparency=1
+        o.Font=Enum.Font.GothamMedium
+        o.TextSize=size or 13
+        o.TextColor3=colors.Text
+        o.TextXAlignment=Enum.TextXAlignment.Left
+        o.Text=text
+        o.Parent=parent
+        return o
+    end
+
+    -- Sidebar, pages and lightweight native controls.
+    UI.ContentArea.Size=UDim2.new(1,-202,1,-CONFIG.Sizes.TopBar-CONFIG.Sizes.StatusBar)
+    UI.ContentArea.Position=UDim2.fromOffset(202,CONFIG.Sizes.TopBar)
+    local side=Instance.new("Frame")
+    side.Size=UDim2.new(0,202,1,-CONFIG.Sizes.TopBar-CONFIG.Sizes.StatusBar)
+    side.Position=UDim2.fromOffset(0,CONFIG.Sizes.TopBar)
+    side.BackgroundColor3=colors.Sidebar
+    side.BorderSizePixel=0
+    side.Parent=UI.MainFrame
+    local title=label(UI.ContentArea,"Visuals",22)
+    title.Position=UDim2.fromOffset(20,12)
+    title.Size=UDim2.new(1,-40,0,30)
+    statusText=label(UI.ContentArea,"DEGRADE / Ready",11)
+    statusText.TextColor3=colors.SubText
+    statusText.Position=UDim2.fromOffset(20,44)
+    statusText.Size=UDim2.new(1,-40,0,20)
+    local pages, nav={},{}
+    local function switch(name)
+        activeTab=name
+        title.Text=name
+        for key,page in pairs(pages) do
+            page.Visible=key==name
+            nav[key].BackgroundColor3=key==name and Color3.fromRGB(51,35,72) or colors.Sidebar
+            nav[key].TextColor3=key==name and colors.Text or colors.SubText
+        end
+    end
+    local function button(parent,text)
+        local b=Instance.new("TextButton")
+        b.BackgroundColor3=colors.Panel
+        b.BorderSizePixel=0
+        b.AutoButtonColor=true
+        b.Font=Enum.Font.GothamMedium
+        b.TextSize=13
+        b.TextColor3=colors.Text
+        b.Text=text
+        b.Parent=parent
+        NewCorner(7,b)
+        return b
+    end
+    for i,name in ipairs({"Visuals","Combat","Camera","Movement","World","Config","Settings"}) do
+        local b=button(side,"       "..name)
+        b.TextXAlignment=Enum.TextXAlignment.Left
+        b.Size=UDim2.new(1,-24,0,38)
+        b.Position=UDim2.fromOffset(12,12+(i-1)*44)
+        local dot=Instance.new("Frame")
+        dot.Size=UDim2.fromOffset(7,7)
+        dot.Position=UDim2.new(0,13,0.5,-3)
+        dot.BackgroundColor3=colors.Accent
+        dot.BorderSizePixel=0
+        dot.Parent=b
+        NewCorner(4,dot)
+        nav[name]=b
+        local page=Instance.new("ScrollingFrame")
+        page.Size=UDim2.new(1,-40,1,-82)
+        page.Position=UDim2.fromOffset(20,72)
+        page.BackgroundTransparency=1
+        page.BorderSizePixel=0
+        page.ScrollBarThickness=3
+        page.ScrollBarImageColor3=colors.Accent
+        page.CanvasSize=UDim2.new()
+        page.AutomaticCanvasSize=Enum.AutomaticSize.Y
+        page.Parent=UI.ContentArea
+        local layout=Instance.new("UIListLayout")
+        layout.Padding=UDim.new(0,7)
+        layout.SortOrder=Enum.SortOrder.LayoutOrder
+        layout.Parent=page
+        local pad=Instance.new("UIPadding")
+        pad.PaddingRight=UDim.new(0,8)
+        pad.PaddingBottom=UDim.new(0,8)
+        pad.Parent=page
+        pages[name]=page
+        connect(b.Activated,function() switch(name) end)
+    end
+    local order=0
+    local function card(page,height)
+        order+=1
+        local r=Instance.new("Frame")
+        r.Size=UDim2.new(1,0,0,height)
+        r.LayoutOrder=order
+        r.BackgroundColor3=colors.Panel
+        r.BorderSizePixel=0
+        r.Parent=pages[page]
+        NewCorner(8,r)
+        NewStroke(r,colors.Stroke,1,0.25)
+        return r
+    end
+    local function section(page,text)
+        order+=1
+        local l=label(pages[page],text,12)
+        l.TextColor3=colors.AccentHover
+        l.Size=UDim2.new(1,0,0,23)
+        l.LayoutOrder=order
+    end
+    local function toggle(page,key,text,callback)
+        local row=card(page,37)
+        local l=label(row,text,13)
+        l.Position=UDim2.fromOffset(13,0)
+        l.Size=UDim2.new(1,-75,1,0)
+        local b=button(row,"")
+        b.Size=UDim2.fromOffset(40,22)
+        b.Position=UDim2.new(1,-54,0.5,-11)
+        local knob=Instance.new("Frame")
+        knob.Size=UDim2.fromOffset(14,14)
+        knob.BackgroundColor3=colors.Text
+        knob.BorderSizePixel=0
+        knob.Parent=b
+        NewCorner(99,knob)
+        local function sync()
+            b.BackgroundColor3=options[key] and colors.Accent or colors.SwitchOff
+            knob.Position=UDim2.fromOffset(options[key] and 22 or 4,4)
+        end
+        refs[key]=sync
+        sync()
+        connect(b.Activated,function()
+            if not eligible() then return end
+            options[key]=not options[key]
+            if callback then callback(options[key]) end
+            sync()
+        end)
+    end
+    local function slider(page,key,text,lo,hi,step)
+        limits[key]={lo,hi,step}
+        local row=card(page,53)
+        local l=label(row,text,13)
+        l.Size=UDim2.new(1,-90,0,24)
+        l.Position=UDim2.fromOffset(12,1)
+        local val=label(row,"",12)
+        val.TextColor3=colors.AccentHover
+        val.TextXAlignment=Enum.TextXAlignment.Right
+        val.Size=UDim2.fromOffset(65,24)
+        val.Position=UDim2.new(1,-77,0,1)
+        local bar=Instance.new("TextButton")
+        bar.Text=""
+        bar.AutoButtonColor=false
+        bar.Size=UDim2.new(1,-24,0,10)
+        bar.Position=UDim2.fromOffset(12,33)
+        bar.BackgroundColor3=colors.SwitchOff
+        bar.BorderSizePixel=0
+        bar.Parent=row
+        NewCorner(6,bar)
+        local fill=Instance.new("Frame")
+        fill.BackgroundColor3=colors.Accent
+        fill.BorderSizePixel=0
+        fill.Parent=bar
+        NewCorner(6,fill)
+        local function sync()
+            fill.Size=UDim2.fromScale(math.clamp((options[key]-lo)/(hi-lo),0,1),1)
+            val.Text=string.format(step>=1 and "%.0f" or "%.2f",options[key])
+        end
+        refs[key]=sync
+        sync()
+        local dragging=false
+        local function move(x)
+            if bar.AbsoluteSize.X<=0 then return end
+            local raw=lo+(hi-lo)*math.clamp((x-bar.AbsolutePosition.X)/bar.AbsoluteSize.X,0,1)
+            options[key]=math.clamp(lo+math.floor((raw-lo)/step+0.5)*step,lo,hi)
+            sync()
+        end
+        connect(bar.InputBegan,function(input)
+            if not eligible() then return end
+            if input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=true;move(input.Position.X) end
+        end)
+        connect(UserInputService.InputChanged,function(input)
+            if dragging and input.UserInputType==Enum.UserInputType.MouseMovement then move(input.Position.X) end
+        end)
+        connect(UserInputService.InputEnded,function(input)
+            if input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=false end
+        end)
+    end
+    local function action(page,text,callback)
+        order+=1
+        local b=button(pages[page],text)
+        b.Size=UDim2.new(1,0,0,37)
+        b.LayoutOrder=order
+        connect(b.Activated,function()
+            if eligible() then
+                local ok=pcall(callback)
+                if not ok then tell("Action failed in this environment.") end
+            end
+        end)
+    end
+    local function refresh()
+        for _,fn in pairs(refs) do fn() end
+    end
+
+    -- ESP: resolve folders defensively; use cached model/bone references.
+    local groups={
+        {key="Sleepers",folders={"Sleepers"},name="Sleeper",color=Color3.fromRGB(214,157,255),person=true},
+        {key="Lootbags",folders={"DroppedItems"},name="Loot",color=Color3.fromRGB(255,201,101)},
+        {key="Crops",folders={"WildCrops"},name="Crop",color=Color3.fromRGB(113,225,137)},
+        {key="Vehicles",folders={"Vehicles","Boats","Minicopters"},name="Vehicle",color=Color3.fromRGB(102,194,255)},
+        {key="Ores",folders={"Rocks"},name="Ore",color=Color3.fromRGB(222,181,125)},
+        {key="Airdrops",folders={"Airdrops"},name="Airdrop",color=Color3.fromRGB(255,133,145)},
+    }
+    local playerColor=Color3.fromRGB(111,224,208)
+    local function rootPart(obj)
+        if not obj or not obj.Parent then return nil end
+        if obj:IsA("BasePart") then return obj end
+        if obj:IsA("Model") then
+            local p=obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChild("Head",true)
+            if p and p:IsA("BasePart") then return p end
+            return obj:FindFirstChildWhichIsA("BasePart",true)
+        end
+    end
+    local function liveCharacter()
+        local char=LocalPlayer.Character
+        local hum=char and char:FindFirstChildOfClass("Humanoid")
+        local root=char and rootPart(char)
+        return char,hum,root
+    end
+    local R15={
+        {"Head","UpperTorso"},{"UpperTorso","LowerTorso"},
+        {"UpperTorso","LeftUpperArm"},{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},
+        {"UpperTorso","RightUpperArm"},{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},
+        {"LowerTorso","LeftUpperLeg"},{"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},
+        {"LowerTorso","RightUpperLeg"},{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"},
+    }
+    local R6={{"Head","Torso"},{"Torso","Left Arm"},{"Torso","Right Arm"},{"Torso","Left Leg"},{"Torso","Right Leg"}}
+    local function bonePairs(model)
+        local pairsFound={}
+        if not model:IsA("Model") then return pairsFound end
+        local function add(a,b)
+            if a and b and a:IsA("BasePart") and b:IsA("BasePart") and a~=b then
+                table.insert(pairsFound,{a,b})
+            end
+        end
+        local rig=model:FindFirstChild("UpperTorso",true) and R15 or R6
+        for _,pair in ipairs(rig) do add(model:FindFirstChild(pair[1],true),model:FindFirstChild(pair[2],true)) end
+        if #pairsFound==0 then
+            for _,joint in ipairs(model:GetDescendants()) do
+                if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 and joint.Part0:IsDescendantOf(model) and joint.Part1:IsDescendantOf(model) then
+                    add(joint.Part0,joint.Part1)
+                    if #pairsFound>=24 then break end
+                end
+            end
+        end
+        return pairsFound
+    end
+    local tracked={}
+    local function destroyEntry(entry)
+        for _,object in ipairs(entry.objects) do object:Destroy() end
+    end
+    local function clearESP()
+        for obj,entry in pairs(tracked) do destroyEntry(entry);tracked[obj]=nil end
+    end
+    local function entryFor(candidate)
+        local obj=candidate.obj
+        local e=tracked[obj]
+        if e and e.root==candidate.root and e.person==candidate.person then e.c=candidate;return e end
+        if e then destroyEntry(e) end
+        e={c=candidate,root=candidate.root,person=candidate.person,objects={},segments={}}
+        tracked[obj]=e
+        local function own(x) table.insert(e.objects,x);return x end
+        e.text=own(label(overlay,"",12))
+        e.text.AnchorPoint=Vector2.new(0.5,1)
+        e.text.Size=UDim2.fromOffset(220,32)
+        e.text.TextXAlignment=Enum.TextXAlignment.Center
+        e.text.TextStrokeTransparency=0.25
+        e.text.Visible=false
+        e.text.ZIndex=10
+        if candidate.person then
+            e.box=own(frame(overlay,"Box",4))
+            e.boxStroke=NewStroke(e.box,candidate.color,1,0.05)
+            e.highlight=own(Instance.new("Highlight"))
+            e.highlight.Adornee=obj
+            e.highlight.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
+            e.highlight.FillColor=candidate.color
+            e.highlight.OutlineColor=colors.Text
+            e.highlight.OutlineTransparency=0.2
+            e.highlight.Enabled=false
+            e.highlight.Parent=overlay
+        end
+        return e
+    end
+    local function addSkeleton(e)
+        if e.built then return end
+        e.built=true
+        for _,pair in ipairs(bonePairs(e.c.obj)) do
+            local line=frame(overlay,"SkeletonBone",7)
+            local glow=frame(overlay,"SkeletonGlow",6)
+            line.BackgroundTransparency=0
+            glow.BackgroundTransparency=0.55
+            table.insert(e.objects,line);table.insert(e.objects,glow)
+            table.insert(e.segments,{a=pair[1],b=pair[2],line=line,glow=glow})
+        end
+    end
+    local function visibleTo(cam,part,char)
+        local params=RaycastParams.new()
+        params.FilterType=Enum.RaycastFilterType.Exclude
+        local exclude={cam}
+        if LocalPlayer.Character then table.insert(exclude,LocalPlayer.Character) end
+        params.FilterDescendantsInstances=exclude
+        local result=Workspace:Raycast(cam.CFrame.Position,part.Position-cam.CFrame.Position,params)
+        return not result or result.Instance==part or result.Instance:IsDescendantOf(char)
+    end
+    local nextScan,nextDraw=0,0
+    local function collect(cam)
+        local candidates,seen={},{}
+        local function add(obj,person,name,color,limit,plr)
+            if not obj or seen[obj] or obj==LocalPlayer.Character then return end
+            local root=rootPart(obj)
+            if not root then return end
+            local dist=(root.Position-cam.CFrame.Position).Magnitude
+            if dist>limit then return end
+            seen[obj]=true
+            table.insert(candidates,{obj=obj,root=root,person=person,name=name,color=color,dist=dist,plr=plr,limit=limit})
+        end
+        if options.PlayerESP or options.SkeletonESP or options.Chams then
+            for _,plr in ipairs(Players:GetPlayers()) do
+                if plr~=LocalPlayer and plr.Character then add(plr.Character,true,plr.DisplayName,playerColor,options.ESPDistance,plr) end
+            end
+        end
+        for _,group in ipairs(groups) do
+            if options[group.key] then
+                for _,folderName in ipairs(group.folders) do
+                    local folder=Workspace:FindFirstChild(folderName)
+                    if not folder then
+                        for _,child in ipairs(Workspace:GetChildren()) do
+                            if child.Name:lower()==folderName:lower() then folder=child;break end
+                        end
+                    end
+                    if folder then
+                        local function walk(container,depth)
+                            for _,obj in ipairs(container:GetChildren()) do
+                                if obj:IsA("Folder") and depth<3 then walk(obj,depth+1)
+                                elseif obj:IsA("Model") or obj:IsA("BasePart") then
+                                    add(obj,group.person==true,group.name.." / "..obj.Name,group.color,group.person and options.ESPDistance or options.ObjectDistance,nil)
+                                end
+                            end
+                        end
+                        walk(folder,0)
+                    end
+                end
+            end
+        end
+        table.sort(candidates,function(a,b)
+            if a.person~=b.person then return a.person end
+            return a.dist<b.dist
+        end)
+        local keep={}
+        local limit=math.min(#candidates,options.LowPerformance and math.min(options.MaxObjects,60) or options.MaxObjects)
+        for i=1,limit do
+            local c=candidates[i]
+            keep[c.obj]=true
+            entryFor(c)
+        end
+        for obj,e in pairs(tracked) do if not keep[obj] then destroyEntry(e);tracked[obj]=nil end end
+    end
+    local function drawESP(cam)
+        for obj,e in pairs(tracked) do
+            local c=e.c
+            if not obj.Parent or not e.root.Parent then
+                destroyEntry(e);tracked[obj]=nil
+            else
+                local dist=(e.root.Position-cam.CFrame.Position).Magnitude
+                local inRange=dist<=c.limit
+                local head=c.person and obj:FindFirstChild("Head",true)
+                local point=(head and head:IsA("BasePart")) and head.Position+Vector3.new(0,0.8,0) or e.root.Position+Vector3.new(0,1,0)
+                local pos,on=cam:WorldToViewportPoint(point)
+                local show=inRange and on and pos.Z>0
+                local showLabel=not c.person or (c.plr and options.PlayerESP) or (not c.plr and options.Sleepers)
+                e.text.Visible=show and showLabel and (options.Names or options.Distance or (c.person and options.Health))
+                if e.text.Visible then
+                    local parts={}
+                    if options.Names then table.insert(parts,c.name) end
+                    if options.Distance then table.insert(parts,string.format("%.0f studs",dist)) end
+                    if c.person and options.Health then
+                        local h=obj:FindFirstChildOfClass("Humanoid")
+                        if h then table.insert(parts,string.format("%.0f HP",h.Health)) end
+                    end
+                    e.text.Text=table.concat(parts,"  |  ")
+                    e.text.TextColor3=c.color
+                    e.text.Position=UDim2.fromOffset(pos.X,pos.Y)
+                    e.text.TextSize=math.clamp(13-dist/220,10,13)
+                end
+                if c.person then
+                    e.highlight.Enabled=inRange and options.Chams
+                    e.highlight.FillTransparency=1-options.ChamsOpacity/100
+                    e.box.Visible=false
+                    if inRange and options.Boxes and showLabel and obj:IsA("Model") then
+                        local cf,size=obj:GetBoundingBox()
+                        local minX,minY,maxX,maxY=math.huge,math.huge,-math.huge,-math.huge
+                        local valid=true
+                        for _,x in ipairs({-1,1}) do for _,y in ipairs({-1,1}) do for _,z in ipairs({-1,1}) do
+                            local v=cam:WorldToViewportPoint(cf:PointToWorldSpace(Vector3.new(size.X*x,size.Y*y,size.Z*z)/2))
+                            if v.Z<=0 then valid=false end
+                            minX=math.min(minX,v.X);minY=math.min(minY,v.Y);maxX=math.max(maxX,v.X);maxY=math.max(maxY,v.Y)
+                        end end end
+                        if valid and maxX>0 and maxY>0 and minX<cam.ViewportSize.X and minY<cam.ViewportSize.Y then
+                            e.box.Size=UDim2.fromOffset(maxX-minX,maxY-minY)
+                            e.box.Position=UDim2.fromOffset((minX+maxX)/2,(minY+maxY)/2)
+                            e.box.Visible=true
+                        end
+                    end
+                    if options.SkeletonESP and inRange then addSkeleton(e) end
+                    if options.SkeletonVisibility and inRange and os.clock()>=(e.nextVisibility or 0) then
+                        e.nextVisibility=os.clock()+0.2
+                        e.visible=visibleTo(cam,e.root,obj)
+                    end
+                    local color=options.SkeletonVisibility and (e.visible and playerColor or Color3.fromRGB(245,124,145)) or c.color
+                    local scale=math.clamp(35/math.max(35,dist),0.06,1)
+                    for _,seg in ipairs(e.segments) do
+                        local visible=false
+                        if options.SkeletonESP and inRange and seg.a.Parent and seg.b.Parent then
+                            local a,oa=cam:WorldToViewportPoint(seg.a.Position)
+                            local b,ob=cam:WorldToViewportPoint(seg.b.Position)
+                            local dx,dy=b.X-a.X,b.Y-a.Y
+                            local len=math.sqrt(dx*dx+dy*dy)
+                            visible=oa and ob and a.Z>0 and b.Z>0 and len>=2
+                            if visible then
+                                local mid=UDim2.fromOffset((a.X+b.X)/2,(a.Y+b.Y)/2)
+                                local rotation=math.deg(math.atan2(-dx,dy))
+                                seg.line.Size=UDim2.fromOffset(math.min(math.max(1,options.SkeletonThickness*scale),math.max(1,len*0.25)),len)
+                                seg.line.Position=mid;seg.line.Rotation=rotation;seg.line.BackgroundColor3=color
+                                seg.glow.Size=UDim2.fromOffset(math.min(math.max(1,options.SkeletonThickness*3*scale),math.max(1,len*0.45)),len)
+                                seg.glow.Position=mid;seg.glow.Rotation=rotation;seg.glow.BackgroundColor3=color
+                            end
+                        end
+                        seg.line.Visible=visible
+                        seg.glow.Visible=visible and options.SkeletonGlow and not options.LowPerformance and dist<140
+                    end
+                end
+            end
+        end
+    end
+
+    -- Freecam: native camera movement; teleport exits the camera controller.
+    local free
+    local function stopFreecam()
+        if not free then return end
+        local old=free;free=nil
+        if old.cam.Parent then
+            old.cam.CameraType=old.cameraType
+            if old.subject and old.subject.Parent then old.cam.CameraSubject=old.subject end
+            old.cam.CFrame=old.originalCFrame
+        end
+        if old.root and old.root.Parent then old.root.Anchored=old.anchored end
+        UserInputService.MouseBehavior=old.mouse
+        UserInputService.MouseIconEnabled=old.icon
+    end
+    local function startFreecam()
+        if free then return end
+        local cam=Workspace.CurrentCamera
+        if not cam then options.Freecam=false;return end
+        local _,_,root=liveCharacter()
+        local look=cam.CFrame.LookVector
+        free={cam=cam,cameraType=cam.CameraType,subject=cam.CameraSubject,originalCFrame=cam.CFrame,
+            pos=cam.CFrame.Position,yaw=math.atan2(-look.X,-look.Z),pitch=math.asin(math.clamp(look.Y,-1,1)),
+            root=root,anchored=root and root.Anchored,mouse=UserInputService.MouseBehavior,icon=UserInputService.MouseIconEnabled}
+        if root then root.Anchored=true end
+        cam.CameraType=Enum.CameraType.Scriptable
+        closeMenu()
+    end
+    local function teleport()
+        if not free then tell("Enable Freecam first.");return end
+        local char,_,root=liveCharacter()
+        local pos,yaw=free.pos,free.yaw
+        options.Freecam=false;stopFreecam();refresh()
+        if char and root then
+            char:PivotTo(CFrame.new(pos+Vector3.new(0,2,0))*CFrame.Angles(0,yaw,0))
+            tell("Freecam teleport requested.")
+        else tell("Character root unavailable.") end
+    end
+    local function key(k) return UserInputService:IsKeyDown(k) end
+    local function freecamTick(dt,cam)
+        if not options.Freecam then stopFreecam();return end
+        if not free then startFreecam() end
+        if not free then return end
+        if cam~=free.cam then options.Freecam=false;stopFreecam();refresh();return end
+        local _,_,root=liveCharacter()
+        if root~=free.root then options.Freecam=false;stopFreecam();refresh();return end
+        local editing=State.MenuOpen or UserInputService:GetFocusedTextBox()~=nil
+        UserInputService.MouseBehavior=editing and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
+        UserInputService.MouseIconEnabled=editing
+        if not editing then
+            local delta=UserInputService:GetMouseDelta()
+            local sensitivity=options.FreecamSensitivity*0.01
+            free.yaw-=delta.X*sensitivity
+            free.pitch=math.clamp(free.pitch-delta.Y*sensitivity,math.rad(-85),math.rad(85))
+            local rot=CFrame.fromOrientation(free.pitch,free.yaw,0)
+            local move=Vector3.zero
+            if key(Enum.KeyCode.W) then move+=rot.LookVector end
+            if key(Enum.KeyCode.S) then move-=rot.LookVector end
+            if key(Enum.KeyCode.A) then move-=rot.RightVector end
+            if key(Enum.KeyCode.D) then move+=rot.RightVector end
+            if key(Enum.KeyCode.Space) then move+=Vector3.yAxis end
+            if key(Enum.KeyCode.LeftControl) then move-=Vector3.yAxis end
+            if move.Magnitude>0 then free.pos+=move.Unit*options.FreecamSpeed*(key(Enum.KeyCode.LeftShift) and 3 or 1)*math.min(dt,0.1) end
+        end
+        cam.CameraType=Enum.CameraType.Scriptable
+        cam.CFrame=CFrame.new(free.pos)*CFrame.fromOrientation(free.pitch,free.yaw,0)
+        cam.Focus=CFrame.new(free.pos+cam.CFrame.LookVector*100)
+    end
+
+    -- Camera-based combat controls; no guessed weapon remotes.
+    local aimCircle=frame(overlay,"AimFOV",20)
+    NewCorner(9999,aimCircle)
+    NewStroke(aimCircle,colors.Accent,1,0.25)
+    local cross=frame(overlay,"Crosshair",20)
+    local crossH=Instance.new("Frame")
+    crossH.AnchorPoint=Vector2.new(0.5,0.5);crossH.BackgroundColor3=colors.Text;crossH.BorderSizePixel=0;crossH.Parent=cross
+    local crossV=crossH:Clone();crossV.Parent=cross
+    local locked
+    local nextAimScan=0
+    local triggerSince,triggerLast=0,0
+    local triggerTarget
+    local function targetPart(plr)
+        if not plr or plr==LocalPlayer or plr.Parent~=Players then return end
+        if options.AimTeamCheck and LocalPlayer.Team and plr.Team==LocalPlayer.Team then return end
+        local char=plr.Character
+        if not char then return end
+        local hum=char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health<=0 then return end
+        local p=options.AimHead and char:FindFirstChild("Head",true) or rootPart(char)
+        if p and p:IsA("BasePart") then return p,char end
+    end
+    local function findTarget(cam,radius,previous)
+        local center=cam.ViewportSize/2
+        local best,bestScore
+        local function check(plr,limit)
+            local p,char=targetPart(plr)
+            if not p or (p.Position-cam.CFrame.Position).Magnitude>options.AimDistance then return end
+            local pos,on=cam:WorldToViewportPoint(p.Position)
+            if not on or pos.Z<=0 then return end
+            local score=(Vector2.new(pos.X,pos.Y)-center).Magnitude
+            if score>limit or (bestScore and score>=bestScore) then return end
+            if options.AimWallCheck and not visibleTo(cam,p,char) then return end
+            best,bestScore=plr,score
+        end
+        if previous then check(previous,radius*1.25);if best then return best end end
+        for _,plr in ipairs(Players:GetPlayers()) do check(plr,radius) end
+        return best
+    end
+    local function combatTick(cam,dt)
+        local center=cam.ViewportSize/2
+        aimCircle.Position=UDim2.fromOffset(center.X,center.Y)
+        aimCircle.Size=UDim2.fromOffset(options.AimFOV*2,options.AimFOV*2)
+        aimCircle.Visible=options.FOVCircle
+        cross.Position=aimCircle.Position
+        cross.Size=UDim2.fromOffset(0,0)
+        crossH.Size=UDim2.fromOffset(options.CrosshairSize*2,2)
+        crossV.Size=UDim2.fromOffset(2,options.CrosshairSize*2)
+        cross.Visible=options.Crosshair
+        if State.MenuOpen or free or UserInputService:GetFocusedTextBox() then locked=nil;triggerTarget=nil;return end
+        local aiming=options.AimAlwaysOn or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+        local now=os.clock()
+        if options.AimAssist and aiming then
+            if now>=nextAimScan then
+                nextAimScan=now+1/30
+                locked=findTarget(cam,options.AimFOV,options.AimLock and locked or nil)
+            end
+            local p=targetPart(locked)
+            if p then
+                local pos=p.Position
+                if options.AimPrediction then pos+=p.AssemblyLinearVelocity*options.AimPredictionAmount end
+                if (pos-cam.CFrame.Position).Magnitude>0.01 then
+                    local cf=CFrame.lookAt(cam.CFrame.Position,pos)
+                    cam.CFrame=options.AimSnap and cf or cam.CFrame:Lerp(cf,1-(1-options.AimSmooth)^(math.max(dt,0)*60))
+                end
+            end
+        else locked=nil;nextAimScan=0 end
+        if options.Triggerbot and aiming and type(mouse1click)=="function" then
+            local p=findTarget(cam,options.TriggerFOV,nil)
+            if p~=triggerTarget then triggerTarget=p;triggerSince=now end
+            if p and now-triggerSince>=options.TriggerDelay and now-triggerLast>=options.TriggerCooldown then
+                triggerLast=now
+                pcall(mouse1click)
+            end
+        else triggerTarget=nil end
+    end
+
+    -- Lighting and movement overrides, restored when disabled or unloaded.
+    local savedLight={}
+    local savedRates=setmetatable({},{__mode="k"})
+    local particleConn
+    local particleSetting
+    local function applyProperty(property,value)
+        if value~=nil then
+            if savedLight[property]==nil then savedLight[property]=Lighting[property] end
+            if Lighting[property]~=value then Lighting[property]=value end
+        elseif savedLight[property]~=nil then
+            Lighting[property]=savedLight[property];savedLight[property]=nil
+        end
+    end
+    local function particle(obj)
+        if obj:IsA("ParticleEmitter") then
+            if savedRates[obj]==nil then savedRates[obj]=obj.Rate end
+            obj.Rate=savedRates[obj]*(1-options.ParticleReduction/100)
+        end
+    end
+    local function lightingTick(enabled)
+        local bright=enabled and options.Fullbright
+        local ambient=Color3.fromRGB(200,200,200)
+        applyProperty("Ambient",bright and ambient or nil)
+        applyProperty("OutdoorAmbient",bright and ambient or nil)
+        applyProperty("Brightness",bright and 3 or nil)
+        applyProperty("ClockTime",bright and 14 or nil)
+        applyProperty("ExposureCompensation",bright and 0.5 or nil)
+        local shadows=enabled and (options.Fullbright or options.DisableShadows)
+        if shadows then applyProperty("GlobalShadows",false) else applyProperty("GlobalShadows",nil) end
+        applyProperty("FogEnd",enabled and options.RemoveFog and 100000 or nil)
+        if enabled and options.ReduceParticles then
+            if not particleConn then
+                for _,obj in ipairs(Workspace:GetDescendants()) do particle(obj) end
+                particleConn=Workspace.DescendantAdded:Connect(particle)
+                particleSetting=options.ParticleReduction
+            elseif particleSetting~=options.ParticleReduction then
+                particleSetting=options.ParticleReduction
+                for obj in pairs(savedRates) do if obj.Parent then particle(obj) end end
+            end
+        else
+            if particleConn then particleConn:Disconnect();particleConn=nil end
+            for obj,rate in pairs(savedRates) do if obj.Parent then obj.Rate=rate end end
+            table.clear(savedRates)
+        end
+    end
+    local savedHum,savedWalk,savedJump
+    local collision=setmetatable({},{__mode="k"})
+    local oldFOV
+    local function restoreMovement()
+        if savedHum and savedHum.Parent then
+            if savedWalk then savedHum.WalkSpeed=savedWalk end
+            if savedJump then savedHum.JumpPower=savedJump end
+        end
+        savedHum,savedWalk,savedJump=nil,nil,nil
+        for part,value in pairs(collision) do if part.Parent then part.CanCollide=value end end
+        table.clear(collision)
+    end
+    local function movementTick(enabled)
+        local char,hum=liveCharacter()
+        if not enabled or free or not hum or hum.Health<=0 or hum.SeatPart then restoreMovement();return end
+        if hum~=savedHum then restoreMovement();savedHum=hum end
+        local typing=UserInputService:GetFocusedTextBox()~=nil
+        local slow=options.SlowWalk and not typing and key(Enum.KeyCode.LeftControl)
+        local sprint=options.Sprint and not typing and key(Enum.KeyCode.LeftShift)
+        local speed=slow and options.SlowWalkSpeed or sprint and options.SprintSpeed or options.LoopWalkSpeed and options.WalkSpeed or nil
+        if speed then
+            if not savedWalk then savedWalk=hum.WalkSpeed end
+            if hum.WalkSpeed~=speed then hum.WalkSpeed=speed end
+        elseif savedWalk then hum.WalkSpeed=savedWalk;savedWalk=nil end
+        if options.LoopJumpPower and hum.UseJumpPower then
+            if not savedJump then savedJump=hum.JumpPower end
+            if hum.JumpPower~=options.JumpPower then hum.JumpPower=options.JumpPower end
+        elseif savedJump then hum.JumpPower=savedJump;savedJump=nil end
+        if options.Noclip and char then
+            for _,part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    if collision[part]==nil then collision[part]=part.CanCollide end
+                    if part.CanCollide then part.CanCollide=false end
+                end
+            end
+        elseif next(collision) then
+            for part,value in pairs(collision) do if part.Parent then part.CanCollide=value end end
+            table.clear(collision)
+        end
+        if options.BunnyHop and not typing and hum.MoveDirection.Magnitude>0.1 and hum.FloorMaterial~=Enum.Material.Air then hum.Jump=true end
+    end
+    connect(UserInputService.JumpRequest,function()
+        if eligible() and not free and options.InfiniteJump then
+            local _,hum=liveCharacter()
+            if hum and hum.Health>0 and not hum.SeatPart then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+        end
+    end)
+    connect(UserInputService.InputBegan,function(input,processed)
+        if eligible() and not processed and not UserInputService:GetFocusedTextBox() and input.KeyCode==Enum.KeyCode.RightControl and free then teleport() end
+    end)
+    local function restoreFOV()
+        if oldFOV then
+            if oldFOV.cam.Parent then oldFOV.cam.FieldOfView=oldFOV.value end
+            oldFOV=nil
+        end
+    end
+    UI.StopFeatures=function()
+        options.Freecam=false
+        stopFreecam();restoreMovement();restoreFOV();lightingTick(false);clearESP()
+        aimCircle.Visible=false;cross.Visible=false;locked=nil;triggerTarget=nil
+        if unloaded then overlay:Destroy() end
+    end
+
+    -- Controls.
+    section("Visuals","PLAYERS / SLEEPERS")
+    toggle("Visuals","PlayerESP","Player ESP")
+    toggle("Visuals","SkeletonESP","Skeleton ESP")
+    toggle("Visuals","Chams","Chams ESP")
+    toggle("Visuals","Sleepers","Sleeper ESP")
+    toggle("Visuals","Boxes","Box ESP")
+    toggle("Visuals","Names","Names")
+    toggle("Visuals","Distance","Distance labels")
+    toggle("Visuals","Health","Health labels")
+    toggle("Visuals","SkeletonGlow","Skeleton glow (nearby)")
+    toggle("Visuals","SkeletonVisibility","Skeleton visibility color")
+    slider("Visuals","SkeletonThickness","Skeleton thickness",1,5,0.5)
+    slider("Visuals","ChamsOpacity","Chams opacity (%)",0,100,1)
+    slider("Visuals","ESPDistance","Player ESP distance",50,5000,50)
+    section("Visuals","WORLD OBJECTS")
+    toggle("Visuals","Lootbags","Lootbags / DroppedItems")
+    toggle("Visuals","Crops","Wild crops")
+    toggle("Visuals","Vehicles","Vehicles / Boats / Minicopters")
+    toggle("Visuals","Ores","Ore / Rocks")
+    toggle("Visuals","Airdrops","Airdrops")
+    slider("Visuals","ObjectDistance","World ESP distance",50,5000,50)
+
+    section("Combat","AIM ASSIST")
+    toggle("Combat","AimAssist","Aim Assist (hold RMB)")
+    toggle("Combat","AimAlwaysOn","Always on")
+    toggle("Combat","AimSnap","Instant snap")
+    toggle("Combat","AimLock","Target lock")
+    toggle("Combat","AimTeamCheck","Team check")
+    toggle("Combat","AimWallCheck","Visibility check")
+    toggle("Combat","AimHead","Target head instead of root")
+    toggle("Combat","AimPrediction","Velocity prediction")
+    slider("Combat","AimPredictionAmount","Prediction seconds",0,0.5,0.01)
+    slider("Combat","AimFOV","Aim FOV (pixels)",20,1000,5)
+    slider("Combat","AimDistance","Aim distance",50,3000,50)
+    slider("Combat","AimSmooth","Smoothing (snap off)",0.05,1,0.05)
+    toggle("Combat","FOVCircle","FOV circle")
+    section("Combat","TRIGGER / RETICLE")
+    toggle("Combat","Triggerbot","Triggerbot (requires input API)")
+    slider("Combat","TriggerFOV","Trigger radius (pixels)",2,40,1)
+    slider("Combat","TriggerDelay","Trigger delay (s)",0,0.5,0.01)
+    slider("Combat","TriggerCooldown","Trigger cooldown (s)",0.05,1,0.05)
+    toggle("Combat","Crosshair","Center crosshair")
+    slider("Combat","CrosshairSize","Crosshair size",2,30,1)
+
+    section("Camera","FREECAM")
+    toggle("Camera","Freecam","Freecam",function(v) if v then startFreecam() else stopFreecam() end end)
+    slider("Camera","FreecamSpeed","Freecam speed",10,300,5)
+    slider("Camera","FreecamSensitivity","Freecam sensitivity",0.05,1,0.01)
+    action("Camera","Teleport to Freecam / Right Ctrl",teleport)
+    toggle("Camera","CustomFOV","Override camera FOV")
+    slider("Camera","CameraFOV","Camera FOV",30,120,1)
+
+    section("Movement","SPEED / JUMP")
+    toggle("Movement","LoopWalkSpeed","Loop WalkSpeed")
+    slider("Movement","WalkSpeed","WalkSpeed",16,200,1)
+    toggle("Movement","Sprint","Sprint / Left Shift")
+    slider("Movement","SprintSpeed","Sprint speed",16,150,1)
+    toggle("Movement","SlowWalk","Slow walk / Left Ctrl")
+    slider("Movement","SlowWalkSpeed","Slow speed",2,16,1)
+    toggle("Movement","LoopJumpPower","Loop JumpPower")
+    slider("Movement","JumpPower","JumpPower",50,200,1)
+    toggle("Movement","InfiniteJump","Infinite jump")
+    toggle("Movement","BunnyHop","Moving-only bunny hop")
+    toggle("Movement","Noclip","Noclip")
+    section("World","LIGHTING")
+    toggle("World","Fullbright","Loop Fullbright")
+    toggle("World","RemoveFog","Remove fog")
+    toggle("World","DisableShadows","Disable shadows")
+    toggle("World","ReduceParticles","Reduce particles")
+    slider("World","ParticleReduction","Particle reduction (%)",0,100,5)
+
+    section("Config","LOCAL CONFIGURATION")
+    local configPath="BravoHack/RustUI/degrade-config.json"
+    local function snapshot()
+        local data=table.clone(options)
+        data.Freecam=false
+        return HttpService:JSONEncode(data)
+    end
+    local function applyConfig(raw)
+        if type(raw)~="string" or #raw>64000 then tell("Invalid config size.");return end
+        local ok,data=pcall(function() return HttpService:JSONDecode(raw) end)
+        if not ok or type(data)~="table" then tell("Invalid JSON.");return end
+        options.Freecam=false;stopFreecam()
+        for k,default in pairs(defaults) do
+            local v=data[k]
+            if k~="Freecam" and type(v)==type(default) then
+                if type(v)=="number" and limits[k] and v==v and math.abs(v)<math.huge then
+                    local range=limits[k]
+                    options[k]=math.clamp(range[1]+math.floor((v-range[1])/range[3]+0.5)*range[3],range[1],range[2])
+                elseif type(v)=="boolean" then options[k]=v end
+            end
+        end
+        refresh();nextScan=0
+        tell("Configuration loaded.")
+    end
+    action("Config","Save configuration",function()
+        if type(writefile)~="function" then tell("Local file storage unavailable.");return end
+        ensureStorage()
+        writefile(configPath,snapshot());tell("Configuration saved.")
+    end)
+    action("Config","Load configuration",function()
+        if type(readfile)~="function" then tell("Local file storage unavailable.");return end
+        local ok,raw=pcall(readfile,configPath)
+        if ok then applyConfig(raw) else tell("No saved configuration.") end
+    end)
+    local box=card("Config",110)
+    local transfer=Instance.new("TextBox")
+    transfer.Size=UDim2.new(1,-24,1,-24);transfer.Position=UDim2.fromOffset(12,12)
+    transfer.BackgroundColor3=colors.Background;transfer.BorderSizePixel=0
+    transfer.TextColor3=colors.Text;transfer.PlaceholderColor3=colors.SubText
+    transfer.Font=Enum.Font.Code;transfer.TextSize=12
+    transfer.TextXAlignment=Enum.TextXAlignment.Left;transfer.TextYAlignment=Enum.TextYAlignment.Top
+    transfer.MultiLine=true;transfer.TextWrapped=true;transfer.ClearTextOnFocus=false
+    transfer.Text="";transfer.PlaceholderText="Paste settings JSON here";transfer.Parent=box
+    NewCorner(6,transfer)
+    action("Config","Export JSON",function()
+        transfer.Text=snapshot()
+        if type(setclipboard)=="function" then pcall(setclipboard,transfer.Text) end
+        tell("Exported settings (no license data).")
+    end)
+    action("Config","Import JSON",function() applyConfig(transfer.Text) end)
+    action("Config","Reset all features",function()
+        UI.StopFeatures()
+        for k,v in pairs(defaults) do options[k]=v end
+        refresh();tell("Defaults restored.")
+    end)
+    section("Settings","PERFORMANCE")
+    toggle("Settings","LowPerformance","Low performance mode")
+    slider("Settings","ESPHz","Visual refresh rate",10,60,5)
+    section("Settings","INTERFACE")
+    slider("Settings","UIScale","Menu scale",0.6,1,0.05)
+    slider("Settings","MaxObjects","Maximum tracked objects",25,250,25)
+    action("Settings","Center menu",function() UI.MainFrame.Position=UDim2.fromScale(0.5,0.5) end)
+    action("Settings","Disable all features",function()
+        UI.StopFeatures()
+        for k,v in pairs(options) do if type(v)=="boolean" then options[k]=false end end
+        refresh();tell("All features disabled.")
+    end)
+    action("Settings","Uninject / unload",unload)
+    switch("Visuals")
+
+    local lastMaintenance=0
+    connect(RunService.RenderStepped,function(dt)
+        if not eligible() then return end
+        local cam=Workspace.CurrentCamera
+        if not cam then return end
+        freecamTick(dt,cam)
+        combatTick(cam,dt)
+        local now=os.clock()
+        if now>=nextScan then nextScan=now+(options.LowPerformance and 1 or 0.5);collect(cam) end
+        if now>=nextDraw then nextDraw=now+1/(options.LowPerformance and math.min(options.ESPHz,15) or options.ESPHz);drawESP(cam) end
+        if now-lastMaintenance>=0.1 then
+            lastMaintenance=now
+            lightingTick(true)
+            movementTick(true)
+            if options.CustomFOV then
+                if not oldFOV or oldFOV.cam~=cam then restoreFOV();oldFOV={cam=cam,value=cam.FieldOfView} end
+                if cam.FieldOfView~=options.CameraFOV then cam.FieldOfView=options.CameraFOV end
+            else restoreFOV() end
+            local scale=math.min((cam.ViewportSize.X-32)/1120,(cam.ViewportSize.Y-32)/660,options.UIScale)
+            UI.UIScaleInst.Scale=math.clamp(scale,0.1,1)
+        end
+    end)
+end
+
 local remembered = loadRemembered()
 if remembered then
     State.Features.AutoRememberKey = true
