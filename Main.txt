@@ -712,7 +712,7 @@ local function unload()
     unloaded = true
     State.KeyAuthorized = false
     State.MenuOpen = false
-    if UI.StopFeatures then UI.StopFeatures() end
+    if UI.StopFeatures then pcall(UI.StopFeatures) end
     for _, conn in ipairs(connections) do conn:Disconnect() end
     table.clear(connections)
     UI.ScreenGui:Destroy()
@@ -828,7 +828,7 @@ task.spawn(function()
                 UI.KeyExpiryLabel.TextColor3 = remaining <= 300 and CONFIG.Colors.Red or CONFIG.Colors.Green
                 if remaining <= 0 then
                     State.KeyAuthorized = false
-                    if UI.StopFeatures then UI.StopFeatures() end
+                    if UI.StopFeatures then pcall(UI.StopFeatures) end
                     closeMenu()
                     KeyGate.Gui.Enabled = true
                     status("License expired. Enter a new key.", CONFIG.Colors.Red)
@@ -859,14 +859,14 @@ do
         PlayerESP=false, SkeletonESP=false, Chams=false, Sleepers=false,
         Lootbags=false, Crops=false, Vehicles=false, Ores=false, Airdrops=false,
         Names=true, Distance=true, Health=true, Boxes=false, SkeletonGlow=true, SkeletonVisibility=false,
-        SkeletonThickness=2, ChamsOpacity=35, ESPDistance=1000, ObjectDistance=600, ESPHz=30, MaxObjects=150,
+        SkeletonThickness=2, SkeletonJoints=true, ChamsOpacity=35, ESPDistance=1000, ObjectDistance=600, ESPHz=30, MaxObjects=150,
         AimAssist=false, AimAlwaysOn=false, AimSnap=true, AimLock=true, AimTeamCheck=true, AimWallCheck=true,
         AimPrediction=false, AimPredictionAmount=0.1, AimFOV=180, AimDistance=1000, AimSmooth=0.25, AimHead=true,
         FOVCircle=false, Triggerbot=false, TriggerDelay=0.08, TriggerCooldown=0.2, TriggerFOV=12,
         Crosshair=false, CrosshairSize=8,
         Freecam=false, FreecamSpeed=55, FreecamSensitivity=0.28, CameraFOV=70, CustomFOV=false,
         Fullbright=false, RemoveFog=false, DisableShadows=false, ReduceParticles=false, ParticleReduction=75,
-        LoopWalkSpeed=false, WalkSpeed=16, LoopJumpPower=false, JumpPower=50,
+        LoopWalkSpeed=false, WalkSpeed=16, LoopJumpPower=false, JumpPower=50, JumpHeight=7.2,
         Sprint=false, SprintSpeed=32, SlowWalk=false, SlowWalkSpeed=8, InfiniteJump=false, BunnyHop=false, Noclip=false,
         LowPerformance=false, UIScale=1,
     }
@@ -881,6 +881,8 @@ do
         return not unloaded and State.KeyAuthorized
     end
 
+    local previousOverlay=PlayerGui:FindFirstChild("BravoHackDegradeOverlay")
+    if previousOverlay then previousOverlay:Destroy() end
     local overlay = Instance.new("ScreenGui")
     overlay.Name = "BravoHackDegradeOverlay"
     overlay.ResetOnSpawn = false
@@ -1181,19 +1183,37 @@ do
             e.highlight.OutlineTransparency=0.2
             e.highlight.Enabled=false
             e.highlight.Parent=overlay
+            e.head=own(frame(overlay,"SkeletonHead",8))
+            e.head.BackgroundTransparency=0
+            NewCorner(99,e.head)
         end
         return e
     end
     local function addSkeleton(e)
-        if e.built then return end
+        if e.built or os.clock()<(e.nextBoneBuild or 0) then return end
+        e.nextBoneBuild=os.clock()+1
+        local bones=bonePairs(e.c.obj)
+        if #bones==0 then return end
         e.built=true
-        for _,pair in ipairs(bonePairs(e.c.obj)) do
+        e.joints={}
+        local known={}
+        for _,pair in ipairs(bones) do
             local line=frame(overlay,"SkeletonBone",7)
             local glow=frame(overlay,"SkeletonGlow",6)
             line.BackgroundTransparency=0
             glow.BackgroundTransparency=0.55
             table.insert(e.objects,line);table.insert(e.objects,glow)
             table.insert(e.segments,{a=pair[1],b=pair[2],line=line,glow=glow})
+            for _,part in ipairs(pair) do
+                if not known[part] and part.Name~="Head" then
+                    known[part]=true
+                    local joint=frame(overlay,"SkeletonJoint",8)
+                    joint.BackgroundTransparency=0
+                    NewCorner(99,joint)
+                    table.insert(e.objects,joint)
+                    table.insert(e.joints,{part=part,frame=joint})
+                end
+            end
         end
     end
     local function visibleTo(cam,part,char)
@@ -1311,6 +1331,30 @@ do
                     end
                     local color=options.SkeletonVisibility and (e.visible and playerColor or Color3.fromRGB(245,124,145)) or c.color
                     local scale=math.clamp(35/math.max(35,dist),0.06,1)
+                    e.head.Visible=false
+                    if options.SkeletonESP and inRange and head and head:IsA("BasePart") then
+                        local p,screen=cam:WorldToViewportPoint(head.Position)
+                        if screen and p.Z>0 then
+                            local size=math.max(1,7*scale)
+                            e.head.Size=UDim2.fromOffset(size,size)
+                            e.head.Position=UDim2.fromOffset(p.X,p.Y)
+                            e.head.BackgroundColor3=color
+                            e.head.Visible=true
+                        end
+                    end
+                    for _,joint in ipairs(e.joints or {}) do
+                        joint.frame.Visible=false
+                        if options.SkeletonESP and options.SkeletonJoints and inRange and dist<140 and not options.LowPerformance and joint.part.Parent then
+                            local p,screen=cam:WorldToViewportPoint(joint.part.Position)
+                            if screen and p.Z>0 then
+                                local size=math.max(1,3*scale)
+                                joint.frame.Size=UDim2.fromOffset(size,size)
+                                joint.frame.Position=UDim2.fromOffset(p.X,p.Y)
+                                joint.frame.BackgroundColor3=color
+                                joint.frame.Visible=true
+                            end
+                        end
+                    end
                     for _,seg in ipairs(e.segments) do
                         local visible=false
                         if options.SkeletonESP and inRange and seg.a.Parent and seg.b.Parent then
@@ -1414,7 +1458,7 @@ do
     local crossV=crossH:Clone();crossV.Parent=cross
     local locked
     local nextAimScan=0
-    local triggerSince,triggerLast=0,0
+    local triggerSince,triggerLast,nextTriggerScan=0,0,0
     local triggerTarget
     local function targetPart(plr)
         if not plr or plr==LocalPlayer or plr.Parent~=Players then return end
@@ -1472,6 +1516,8 @@ do
             end
         else locked=nil;nextAimScan=0 end
         if options.Triggerbot and aiming and type(mouse1click)=="function" then
+            if now<nextTriggerScan then return end
+            nextTriggerScan=now+1/30
             local p=findTarget(cam,options.TriggerFOV,nil)
             if p~=triggerTarget then triggerTarget=p;triggerSince=now end
             if p and now-triggerSince>=options.TriggerDelay and now-triggerLast>=options.TriggerCooldown then
@@ -1526,15 +1572,16 @@ do
             table.clear(savedRates)
         end
     end
-    local savedHum,savedWalk,savedJump
+    local savedHum,savedWalk,savedJump,savedHeight
     local collision=setmetatable({},{__mode="k"})
     local oldFOV
     local function restoreMovement()
         if savedHum and savedHum.Parent then
             if savedWalk then savedHum.WalkSpeed=savedWalk end
             if savedJump then savedHum.JumpPower=savedJump end
+            if savedHeight then savedHum.JumpHeight=savedHeight end
         end
-        savedHum,savedWalk,savedJump=nil,nil,nil
+        savedHum,savedWalk,savedJump,savedHeight=nil,nil,nil,nil
         for part,value in pairs(collision) do if part.Parent then part.CanCollide=value end end
         table.clear(collision)
     end
@@ -1554,6 +1601,10 @@ do
             if not savedJump then savedJump=hum.JumpPower end
             if hum.JumpPower~=options.JumpPower then hum.JumpPower=options.JumpPower end
         elseif savedJump then hum.JumpPower=savedJump;savedJump=nil end
+        if options.LoopJumpPower and not hum.UseJumpPower then
+            if not savedHeight then savedHeight=hum.JumpHeight end
+            if hum.JumpHeight~=options.JumpHeight then hum.JumpHeight=options.JumpHeight end
+        elseif savedHeight then hum.JumpHeight=savedHeight;savedHeight=nil end
         if options.Noclip and char then
             for _,part in ipairs(char:GetDescendants()) do
                 if part:IsA("BasePart") then
@@ -1600,6 +1651,7 @@ do
     toggle("Visuals","Distance","Distance labels")
     toggle("Visuals","Health","Health labels")
     toggle("Visuals","SkeletonGlow","Skeleton glow (nearby)")
+    toggle("Visuals","SkeletonJoints","Skeleton joints (nearby)")
     toggle("Visuals","SkeletonVisibility","Skeleton visibility color")
     slider("Visuals","SkeletonThickness","Skeleton thickness",1,5,0.5)
     slider("Visuals","ChamsOpacity","Chams opacity (%)",0,100,1)
@@ -1651,6 +1703,7 @@ do
     slider("Movement","SlowWalkSpeed","Slow speed",2,16,1)
     toggle("Movement","LoopJumpPower","Loop JumpPower")
     slider("Movement","JumpPower","JumpPower",50,200,1)
+    slider("Movement","JumpHeight","JumpHeight",1,50,0.1)
     toggle("Movement","InfiniteJump","Infinite jump")
     toggle("Movement","BunnyHop","Moving-only bunny hop")
     toggle("Movement","Noclip","Noclip")
@@ -1662,7 +1715,18 @@ do
     slider("World","ParticleReduction","Particle reduction (%)",0,100,5)
 
     section("Config","LOCAL CONFIGURATION")
-    local configPath="BravoHack/RustUI/degrade-config.json"
+    local profile=card("Config",42)
+    local profileName=Instance.new("TextBox")
+    profileName.Size=UDim2.new(1,-24,1,-12);profileName.Position=UDim2.fromOffset(12,6)
+    profileName.BackgroundColor3=colors.Background;profileName.TextColor3=colors.Text
+    profileName.BorderSizePixel=0;profileName.Font=Enum.Font.Gotham;profileName.TextSize=13
+    profileName.Text="Default";profileName.PlaceholderText="Profile name";profileName.ClearTextOnFocus=false
+    profileName.Parent=profile;NewCorner(6,profileName)
+    local function configPath()
+        local name=profileName.Text:gsub("[^%w_%-]",""):sub(1,48)
+        if name=="" then name="Default" end
+        return "BravoHack/RustUI/degrade-"..name..".json"
+    end
     local function snapshot()
         local data=table.clone(options)
         data.Freecam=false
@@ -1688,11 +1752,11 @@ do
     action("Config","Save configuration",function()
         if type(writefile)~="function" then tell("Local file storage unavailable.");return end
         ensureStorage()
-        writefile(configPath,snapshot());tell("Configuration saved.")
+        writefile(configPath(),snapshot());tell("Configuration saved.")
     end)
     action("Config","Load configuration",function()
         if type(readfile)~="function" then tell("Local file storage unavailable.");return end
-        local ok,raw=pcall(readfile,configPath)
+        local ok,raw=pcall(readfile,configPath())
         if ok then applyConfig(raw) else tell("No saved configuration.") end
     end)
     local box=card("Config",110)
@@ -1732,7 +1796,14 @@ do
     switch("Visuals")
 
     local lastMaintenance=0
-    connect(RunService.RenderStepped,function(dt)
+    local renderName="BravoHackDegradeRender"
+    local restoreFeatures=UI.StopFeatures
+    UI.StopFeatures=function()
+        if unloaded then RunService:UnbindFromRenderStep(renderName) end
+        restoreFeatures()
+    end
+    RunService:UnbindFromRenderStep(renderName)
+    RunService:BindToRenderStep(renderName,Enum.RenderPriority.Last.Value-1,function(dt)
         if not eligible() then return end
         local cam=Workspace.CurrentCamera
         if not cam then return end
