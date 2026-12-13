@@ -50,7 +50,6 @@ local CONFIG = {
 local UI = {}
 local State = {
     MenuOpen = false,
-    CurrentTab = "Combat",
     KeyAuthorized = false,
     Features = {AutoRememberKey = false},
 }
@@ -362,7 +361,7 @@ UI.Title.Font = Enum.Font.GothamBold
 UI.Title.TextSize = 21
 UI.Title.TextColor3 = CONFIG.Colors.Text
 UI.Title.TextXAlignment = Enum.TextXAlignment.Left
-UI.Title.Text = "BRAVOHACK"
+UI.Title.Text = "BRAVOHACK - DEGRADE"
 UI.Title.Parent = UI.TopBar
 UI.BrandLogo = UI.CreateBrandLogo(UI.TopBar, UDim2.new(0, 39, 0.5, 0), 36, 3)
 
@@ -393,103 +392,13 @@ UI.CloseButton.Parent = UI.TopBar
 NewCorner(3, UI.CloseButton)
 
 
-UI.TopTabBar = Instance.new("ScrollingFrame")
-UI.TopTabBar.CanvasSize = UDim2.new()
-UI.TopTabBar.AutomaticCanvasSize = Enum.AutomaticSize.Y
-UI.TopTabBar.ScrollBarThickness = 2
-UI.TopTabBar.ScrollBarImageColor3 = CONFIG.Colors.Accent
-UI.TopTabBar.Name = "TopTabBar"
-UI.TopTabBar.Size = UDim2.new(0, 202, 1, -CONFIG.Sizes.TopBar - CONFIG.Sizes.StatusBar)
-UI.TopTabBar.Position = UDim2.fromOffset(0, CONFIG.Sizes.TopBar)
-UI.TopTabBar.BackgroundColor3 = CONFIG.Colors.Sidebar
-UI.TopTabBar.BorderSizePixel = 0
-UI.TopTabBar.BackgroundTransparency = 0
-UI.TopTabBar.Parent = UI.MainFrame
-
-UI.TopTabLayout = Instance.new("UIListLayout")
-UI.TopTabLayout.FillDirection = Enum.FillDirection.Vertical
-UI.TopTabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-UI.TopTabLayout.Padding = UDim.new(0, 4)
-UI.TopTabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
-UI.TopTabLayout.Parent = UI.TopTabBar
-
-UI.TopTabPadding = Instance.new("UIPadding")
-UI.TopTabPadding.PaddingLeft = UDim.new(0, 12)
-UI.TopTabPadding.PaddingRight = UDim.new(0, 12)
-UI.TopTabPadding.PaddingTop = UDim.new(0, 12)
-UI.TopTabPadding.PaddingBottom = UDim.new(0, 4)
-UI.TopTabPadding.Parent = UI.TopTabBar
-
-UI.Indicator = Instance.new("Frame")
-UI.Indicator.Size = UDim2.fromOffset(70, 2)
-UI.Indicator.BackgroundColor3 = CONFIG.Colors.Accent
-UI.Indicator.BorderSizePixel = 0
-UI.Indicator.ZIndex = 20
-UI.Indicator.Parent = UI.MainFrame
-NewCorner(0, UI.Indicator)
-
+-- Empty content area for future UI controls.
 UI.ContentArea = Instance.new("Frame")
 UI.ContentArea.Name = "ContentArea"
-UI.ContentArea.Size = UDim2.new(1, -202, 1, -CONFIG.Sizes.TopBar - CONFIG.Sizes.StatusBar)
-UI.ContentArea.Position = UDim2.fromOffset(202, CONFIG.Sizes.TopBar)
+UI.ContentArea.Size = UDim2.new(1, 0, 1, -CONFIG.Sizes.TopBar - CONFIG.Sizes.StatusBar)
+UI.ContentArea.Position = UDim2.fromOffset(0, CONFIG.Sizes.TopBar)
 UI.ContentArea.BackgroundTransparency = 1
 UI.ContentArea.Parent = UI.MainFrame
-
-UI.TabHeader = Instance.new("Frame")
-UI.TabHeader.Name = "TabHeader"
-UI.TabHeader.Size = UDim2.new(1, -40, 0, 56)
-UI.TabHeader.Position = UDim2.fromOffset(20, 12)
-UI.TabHeader.BackgroundTransparency = 1
-UI.TabHeader.Parent = UI.ContentArea
-
-UI.TabTitle = Instance.new("TextLabel")
-UI.TabTitle.Name = "TabTitle"
-UI.TabTitle.BackgroundTransparency = 1
-UI.TabTitle.Position = UDim2.fromOffset(0, 0)
-UI.TabTitle.Size = UDim2.new(0.55, -12, 0, 28)
-UI.TabTitle.Font = Enum.Font.GothamBold
-UI.TabTitle.TextSize = 22
-UI.TabTitle.TextColor3 = CONFIG.Colors.Text
-UI.TabTitle.TextXAlignment = Enum.TextXAlignment.Left
-UI.TabTitle.Text = "Visuals"
-UI.TabTitle.Parent = UI.TabHeader
-
-UI.TabAccent = Instance.new("Frame")
-UI.TabAccent.Name = "TabAccent"
-UI.TabAccent.Position = UDim2.fromOffset(0, 31)
-UI.TabAccent.Size = UDim2.fromOffset(26, 2)
-UI.TabAccent.BackgroundColor3 = CONFIG.Colors.Accent
-UI.TabAccent.BorderSizePixel = 0
-UI.TabAccent.Parent = UI.TabHeader
-NewCorner(2, UI.TabAccent)
-
-UI.TabDescription = Instance.new("TextLabel")
-UI.TabDescription.BackgroundTransparency = 1
-UI.TabDescription.Position = UDim2.fromOffset(0, 32)
-UI.TabDescription.Size = UDim2.new(0.55, -8, 0, 19)
-UI.TabDescription.Font = Enum.Font.Gotham
-UI.TabDescription.TextSize = 11
-UI.TabDescription.TextXAlignment = Enum.TextXAlignment.Left
-UI.TabDescription.TextColor3 = CONFIG.Colors.SubText
-UI.TabDescription.Parent = UI.TabHeader
-UI.TabAccent.Visible = false
-UI.Search = Instance.new("TextBox")
-UI.Search.Name = "FeatureSearch"
-UI.Search.AnchorPoint = Vector2.new(1, 0)
-UI.Search.Position = UDim2.new(1, 0, 0, 5)
-UI.Search.Size = UDim2.new(0.40, 0, 0, 35)
-UI.Search.BackgroundColor3 = CONFIG.Colors.Panel
-UI.Search.BorderSizePixel = 0
-UI.Search.Font = Enum.Font.Gotham
-UI.Search.TextSize = 12
-UI.Search.TextColor3 = CONFIG.Colors.Text
-UI.Search.PlaceholderColor3 = CONFIG.Colors.SubText
-UI.Search.PlaceholderText = "Search all tabs..."
-UI.Search.Text = ""
-UI.Search.ClearTextOnFocus = false
-UI.Search.Parent = UI.TabHeader
-NewCorner(8, UI.Search)
-NewStroke(UI.Search, CONFIG.Colors.Stroke, 1, 0.1)
 
 UI.StatusBar = Instance.new("Frame")
 UI.StatusBar.Size = UDim2.new(1, 0, 0, CONFIG.Sizes.StatusBar)
@@ -737,168 +646,7 @@ local function AuthorizeKeyWithAPI(key)
 end
 
 
-local categories = {"Combat", "Triggerbot", "Advanced", "Rage", "Spinbot", "Visuals", "Crosshair", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Performance", "Config", "Settings"}
-local Pages = {}
-local SidebarButtons = {}
-local PageBasePositions = {}
-
-UI.TabMetadata = {
-    Combat = {"Aim Assistance", " ", "target"},
-    Triggerbot = {"Triggerbot", " ", "target"},
-    Advanced = {"Advanced", " ", "sliders"},
-    Rage = {"Rage", " ", "target"},
-    Spinbot = {"Spinbot", " ", "radar"},
-    Visuals = {"Visuals", " ", "eye"},
-    Crosshair = {"Crosshair", " ", "target"},
-    Radar = {"Radar", " ", "radar"},
-    Movement = {"Movement", " ", "move"},
-    Player = {"Player", " ", "person"},
-    Camera = {"Camera", " ", "camera"},
-    World = {"World", " ", "globe"},
-    Misc = {"Utilities", " ", "grid"},
-    Lua = {"Lua Modules", " ", "code"},
-    Performance = {"Performance", " ", "sliders"},
-    Config = {"Configurations", " ", "folder"},
-    Settings = {"UI Settings", " ", "sliders"},
-}
--- Monochrome vector icons drawn using native UI primitives, with no external asset IDs.
-function UI.DrawNavIcon(parent, kind)
-    local root = Instance.new("Frame")
-    root.Name = "NavIcon"
-    root.BackgroundTransparency = 1
-    root.Size = UDim2.fromOffset(18, 18)
-    root.Position = UDim2.new(0, 10, 0.5, -9)
-    root.Parent = parent
-    local function shape(x,y,w,h,rotation,outline,round)
-        local f = Instance.new("Frame")
-        f.Size = UDim2.fromOffset(w,h)
-        f.Position = UDim2.fromOffset(x,y)
-        f.Rotation = rotation or 0
-        f.BackgroundColor3 = CONFIG.Colors.Accent
-        f.BackgroundTransparency = outline and 1 or 0
-        f.BorderSizePixel = 0
-        f.Parent = root
-        if round then NewCorner(round,f) end
-        if outline then NewStroke(f,CONFIG.Colors.Accent,1.3,0) end
-        return f
-    end
-    if kind == "target" or kind == "radar" then
-        shape(3,3,12,12,0,true,8); shape(8,8,2,2,0,false,2)
-        if kind == "target" then shape(8,0,2,5); shape(8,13,2,5); shape(0,8,5,2); shape(13,8,5,2)
-        else shape(8,5,7,1.5,-45) end
-    elseif kind == "eye" then
-        shape(2,5,14,8,0,true,8); shape(7,7,4,4,0,false,4)
-    elseif kind == "camera" then
-        shape(2,5,14,10,0,true,2); shape(6,7,6,6,0,true,5); shape(5,3,5,2)
-    elseif kind == "person" then
-        shape(6,1,6,6,0,true,5); shape(3,9,12,7,0,true,5)
-    elseif kind == "globe" then
-        shape(2,2,14,14,0,true,9); shape(6,2,6,14,0,true,6); shape(3,8,12,1.5)
-    elseif kind == "move" then
-        shape(2,8,14,2); shape(3,5,5,1.5,-45); shape(3,11,5,1.5,45); shape(10,5,5,1.5,45); shape(10,11,5,1.5,-45)
-    elseif kind == "folder" then
-        shape(2,5,14,10,0,true,2); shape(3,3,6,3,0,false,1)
-    elseif kind == "code" then
-        shape(2,6,6,1.5,-45); shape(2,10,6,1.5,45); shape(10,6,6,1.5,45); shape(10,10,6,1.5,-45)
-    elseif kind == "grid" then
-        for x=0,1 do for y=0,1 do shape(3+x*7,3+y*7,5,5,0,true,1) end end
-    else
-        for y=0,2 do shape(2,4+y*5,14,1.5); shape(5+(y%2)*5,2+y*5,3,5,0,false,1) end
-    end
-end
-
-for i, name in ipairs(categories) do
-    local page = Instance.new("ScrollingFrame")
-    page.Name = name
-    page.Size = UDim2.new(1, -40, 1, -84)
-    page.Position = UDim2.fromOffset(20, 76)
-    page.BackgroundTransparency = 1
-    page.BorderSizePixel = 0
-    page.ScrollBarThickness = 4
-    page.ScrollBarImageColor3 = CONFIG.Colors.Accent
-    page.CanvasSize = UDim2.new()
-    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    page.Visible = (name == State.CurrentTab)
-    page.Parent = UI.ContentArea
-    local pagePadding = Instance.new("UIPadding")
-    pagePadding.PaddingTop = UDim.new(0, 2)
-    pagePadding.PaddingBottom = UDim.new(0, 10)
-    pagePadding.PaddingRight = UDim.new(0, 8)
-    pagePadding.Parent = page
-    local layout = Instance.new("UIListLayout")
-    layout.Padding = UDim.new(0, 8)
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.Parent = page
-    Pages[name] = page
-    PageBasePositions[name] = page.Position
-    if name == "Combat" or name == "Visuals" or name == "Movement" or name == "Misc" then
-        local group = Instance.new("TextLabel")
-        group.Size = UDim2.new(1,0,0,16)
-        group.BackgroundTransparency = 1
-        group.Font = Enum.Font.GothamMedium
-        group.TextSize = 10
-        group.TextColor3 = CONFIG.Colors.SubText
-        group.TextXAlignment = Enum.TextXAlignment.Left
-        group.Text = name == "Combat" and "  COMBAT" or name == "Visuals" and "  VISUALS" or name == "Movement" and "  WORLD / PLAYER" or "  OTHER"
-        group.LayoutOrder = i*2-1
-        group.Parent = UI.TopTabBar
-    end
-    local btn = Instance.new("TextButton")
-    btn.Name = name
-    btn.Size = UDim2.new(1,0,0,28)
-    btn.BackgroundColor3 = CONFIG.Colors.Accent
-    btn.BackgroundTransparency = 1
-    btn.Text = "            " .. UI.TabMetadata[name][1]
-    btn.Font = Enum.Font.GothamMedium
-    btn.TextSize = 12
-    btn.TextColor3 = CONFIG.Colors.SubText
-    btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.AutoButtonColor = false
-    btn.Active = true
-    btn.ZIndex = 10
-    btn.LayoutOrder = i*2
-    btn.Selectable = true
-    btn.Parent = UI.TopTabBar
-    NewCorner(7, btn)
-    UI.DrawNavIcon(btn, UI.TabMetadata[name][3])
-    SidebarButtons[name] = btn
-end
-
-local function RefreshTabVisuals()
-    UI.Indicator.Visible = false
-    for tabName, tabButton in pairs(SidebarButtons) do
-        local selected = tabName == State.CurrentTab
-        Tween(tabButton, TI_FAST, {
-            TextColor3 = selected and CONFIG.Colors.Text or CONFIG.Colors.SubText,
-            BackgroundTransparency = selected and 0.35 or 1,
-        })
-    end
-    local info = UI.TabMetadata[State.CurrentTab]
-    if info then UI.TabTitle.Text = info[1]; UI.TabDescription.Text = info[2] end
-end
-
-local function SwitchTab(name)
-    if not Pages[name] or not SidebarButtons[name] then return end
-    local previousPage = Pages[State.CurrentTab]
-    if previousPage then previousPage.Visible = false end
-    State.CurrentTab = name
-    UI.Search.Text = ""
-    Pages[name].Visible = true
-    RefreshTabVisuals()
-end
-for name, btn in pairs(SidebarButtons) do
-    btn.MouseEnter:Connect(function()
-        if State.CurrentTab ~= name then Tween(btn, TI_FAST, {BackgroundTransparency = 0.88, TextColor3 = CONFIG.Colors.Text}) end
-    end)
-    btn.MouseLeave:Connect(RefreshTabVisuals)
-    btn.MouseButton1Click:Connect(function() SwitchTab(name) end)
-end
-task.defer(RefreshTabVisuals)
-
-
-
--- The tabs deliberately have no feature cards or gameplay callbacks.
--- Only the menu, navigation, key verification and UI lifecycle are active.
+-- UI and license verification only.
 local KeyExpiresAt
 local verificationBusy = false
 local rememberPath = "BravoHack/RustUI/remembered.key"
@@ -1028,14 +776,6 @@ connect(UserInputService.InputBegan, function(input, processed)
     if processed or UserInputService:GetFocusedTextBox() or not State.KeyAuthorized then return end
     if input.KeyCode == CONFIG.Keybinds.ToggleMenu then
         if State.MenuOpen then closeMenu() else openMenu() end
-    end
-end)
-
--- Search is navigation-only. No feature implementations exist.
-connect(UI.Search:GetPropertyChangedSignal("Text"), function()
-    local query = UI.Search.Text:lower()
-    for name, button in pairs(SidebarButtons) do
-        button.Visible = query == "" or (name .. " " .. UI.TabMetadata[name][1]):lower():find(query, 1, true) ~= nil
     end
 end)
 
