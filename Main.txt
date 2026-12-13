@@ -1,0 +1,1116 @@
+-- BRAVOHACK-Rust | Lua UI and license verification only
+-- Original design from BravoBuilds/BravoHack. No gameplay controllers are included.
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+if type(_G.__BravoHackRustUnload) == "function" then
+    pcall(_G.__BravoHackRustUnload)
+end
+for _, name in ipairs({"BravoHackRustMenu", "BravoHackRustKeyGate"}) do
+    local old = PlayerGui:FindFirstChild(name)
+    if old then old:Destroy() end
+end
+local unloaded = false
+local connections = {}
+local function connect(signal, callback)
+    local conn = signal:Connect(callback)
+    table.insert(connections, conn)
+    return conn
+end
+local CONFIG = {
+    Keybinds = {
+        -- RightShift is the only default binding; all feature/action binds start unbound.
+        ToggleMenu = Enum.KeyCode.RightShift,
+    },
+    Colors = {
+        Background  = Color3.fromRGB(14, 13, 19),
+        Sidebar     = Color3.fromRGB(18, 17, 24),
+        Panel       = Color3.fromRGB(23, 21, 30),
+        Accent      = Color3.fromRGB(151, 93, 222),
+        AccentHover = Color3.fromRGB(177, 119, 242),
+        Text        = Color3.fromRGB(239, 236, 245),
+        SubText     = Color3.fromRGB(151, 146, 165),
+        Green       = Color3.fromRGB(105, 210, 160),
+        Red         = Color3.fromRGB(232, 112, 112),
+        Stroke      = Color3.fromRGB(45, 40, 58),
+        SwitchOff   = Color3.fromRGB(44, 40, 53),
+    },
+    Sizes = {
+        Window  = UDim2.fromOffset(1120, 660),
+        Sidebar = 0,
+        TopBar  = 58,
+        StatusBar = 30,
+    },
+}
+
+local UI = {}
+local State = {
+    MenuOpen = false,
+    CurrentTab = "Combat",
+    KeyAuthorized = false,
+    Features = {AutoRememberKey = false},
+}
+local TI_FAST = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local TI_MED  = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local TI_SLOW = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+local function Tween(obj, info, props)
+    local tw = TweenService:Create(obj, info, props)
+    tw:Play()
+    return tw
+end
+
+local function NewCorner(radius, parent)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or 8)
+    c.Parent = parent
+    return c
+end
+
+local function NewStroke(parent, color, thickness, transparency)
+    local s = Instance.new("UIStroke")
+    s.Color = color or CONFIG.Colors.Stroke
+    s.Thickness = thickness or 1
+    s.Transparency = transparency or 0
+    s.Parent = parent
+    return s
+end
+
+
+UI.ScreenGui = Instance.new("ScreenGui")
+UI.ScreenGui.Name = "BravoHackRustMenu"
+UI.ScreenGui.ResetOnSpawn = false
+UI.ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+UI.ScreenGui.IgnoreGuiInset = true
+UI.ScreenGui.DisplayOrder = 2147483647
+UI.ScreenGui.Parent = PlayerGui
+
+local KeyGate = {}
+KeyGate.Gui = Instance.new("ScreenGui")
+KeyGate.Gui.Name = "BravoHackRustKeyGate"
+KeyGate.Gui.ResetOnSpawn = false
+KeyGate.Gui.IgnoreGuiInset = true
+KeyGate.Gui.DisplayOrder = 99999
+KeyGate.Gui.Parent = PlayerGui
+KeyGate.Gui.Enabled = true
+KeyGate.Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+KeyGate.Frame = Instance.new("Frame")
+KeyGate.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
+KeyGate.Frame.Position = UDim2.fromScale(0.5, 0.5)
+KeyGate.Frame.Size = UDim2.fromOffset(740, 410)
+KeyGate.Frame.BackgroundColor3 = CONFIG.Colors.Background
+KeyGate.Frame.BackgroundTransparency = 0.02
+KeyGate.Frame.BorderSizePixel = 0
+KeyGate.Frame.Active = true
+KeyGate.Frame.ZIndex = 100
+KeyGate.Frame.Parent = KeyGate.Gui
+NewCorner(14, KeyGate.Frame)
+NewStroke(KeyGate.Frame, CONFIG.Colors.Stroke, 1, 0.1)
+
+KeyGate.Title = Instance.new("TextLabel")
+KeyGate.Title.BackgroundTransparency = 1
+KeyGate.Title.Position = UDim2.fromOffset(326, 77)
+KeyGate.Title.Size = UDim2.fromOffset(382, 34)
+KeyGate.Title.Font = Enum.Font.GothamBold
+KeyGate.Title.TextSize = 25
+KeyGate.Title.TextXAlignment = Enum.TextXAlignment.Left
+KeyGate.Title.TextColor3 = CONFIG.Colors.Text
+KeyGate.Title.Text = "License Verification"
+KeyGate.Title.ZIndex = 101
+KeyGate.Title.Parent = KeyGate.Frame
+
+KeyGate.Subtitle = Instance.new("TextLabel")
+KeyGate.Subtitle.BackgroundTransparency = 1
+KeyGate.Subtitle.Position = UDim2.fromOffset(326, 114)
+KeyGate.Subtitle.Size = UDim2.fromOffset(382, 42)
+KeyGate.Subtitle.Font = Enum.Font.Gotham
+KeyGate.Subtitle.TextSize = 14
+KeyGate.Subtitle.TextColor3 = CONFIG.Colors.SubText
+KeyGate.Subtitle.TextWrapped = true
+KeyGate.Subtitle.TextXAlignment = Enum.TextXAlignment.Left
+KeyGate.Subtitle.Text = "Enter your license key. New keys are linked to this installation, not your Roblox account."
+KeyGate.Subtitle.ZIndex = 101
+KeyGate.Subtitle.Parent = KeyGate.Frame
+
+KeyGate.Input = Instance.new("TextBox")
+KeyGate.Input.Size = UDim2.fromOffset(382, 46)
+KeyGate.Input.Position = UDim2.fromOffset(326, 177)
+KeyGate.Input.BackgroundColor3 = CONFIG.Colors.Panel
+KeyGate.Input.BorderSizePixel = 0
+KeyGate.Input.ClearTextOnFocus = false
+KeyGate.Input.PlaceholderText = "Enter your BravoHack license key"
+KeyGate.Input.Text = ""
+KeyGate.Input.Font = Enum.Font.Gotham
+KeyGate.Input.TextSize = 13
+KeyGate.Input.TextColor3 = CONFIG.Colors.Text
+KeyGate.Input.PlaceholderColor3 = CONFIG.Colors.SubText
+KeyGate.Input.TextXAlignment = Enum.TextXAlignment.Left
+KeyGate.Input.Active = true
+KeyGate.Input.TextEditable = true
+KeyGate.Input.ZIndex = 102
+KeyGate.Input.Parent = KeyGate.Frame
+NewCorner(6, KeyGate.Input)
+NewStroke(KeyGate.Input, CONFIG.Colors.Accent, 1, 0.25)
+do
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 12)
+    padding.PaddingRight = UDim.new(0, 12)
+    padding.Parent = KeyGate.Input
+end
+
+KeyGate.Button = Instance.new("TextButton")
+KeyGate.Button.Size = UDim2.fromOffset(382, 46)
+KeyGate.Button.Position = UDim2.fromOffset(326, 234)
+KeyGate.Button.BackgroundColor3 = CONFIG.Colors.Accent
+KeyGate.Button.BorderSizePixel = 0
+KeyGate.Button.AutoButtonColor = false
+KeyGate.Button.Font = Enum.Font.GothamBold
+KeyGate.Button.TextSize = 13
+KeyGate.Button.TextColor3 = Color3.fromRGB(255,255,255)
+KeyGate.Button.Text = "VERIFY & UNLOCK"
+KeyGate.Button.Active = true
+KeyGate.Button.Selectable = true
+KeyGate.Button.ZIndex = 102
+KeyGate.Button.Parent = KeyGate.Frame
+NewCorner(8, KeyGate.Button)
+do
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(Color3.fromRGB(119, 60, 218), Color3.fromRGB(65, 156, 205))
+    KeyGate.Button.BackgroundColor3 = Color3.new(1,1,1)
+    gradient.Parent = KeyGate.Button
+end
+
+KeyGate.GetKeyButton = Instance.new("TextButton")
+KeyGate.GetKeyButton.Size = UDim2.fromOffset(186, 36)
+KeyGate.GetKeyButton.Position = UDim2.fromOffset(326, 290)
+KeyGate.GetKeyButton.BackgroundColor3 = CONFIG.Colors.Panel
+KeyGate.GetKeyButton.BorderSizePixel = 0
+KeyGate.GetKeyButton.AutoButtonColor = false
+KeyGate.GetKeyButton.Font = Enum.Font.GothamBold
+KeyGate.GetKeyButton.TextSize = 12
+KeyGate.GetKeyButton.TextColor3 = CONFIG.Colors.Text
+KeyGate.GetKeyButton.Text = "Get Key"
+KeyGate.GetKeyButton.Active = true
+KeyGate.GetKeyButton.Selectable = true
+KeyGate.GetKeyButton.ZIndex = 102
+KeyGate.GetKeyButton.Parent = KeyGate.Frame
+NewCorner(6, KeyGate.GetKeyButton)
+NewStroke(KeyGate.GetKeyButton, CONFIG.Colors.Stroke, 1, 0.2)
+
+KeyGate.UninjectButton = Instance.new("TextButton")
+KeyGate.UninjectButton.Size = UDim2.fromOffset(186, 36)
+KeyGate.UninjectButton.Position = UDim2.fromOffset(522, 290)
+KeyGate.UninjectButton.BackgroundColor3 = Color3.fromRGB(55, 35, 38)
+KeyGate.UninjectButton.BorderSizePixel = 0
+KeyGate.UninjectButton.AutoButtonColor = false
+KeyGate.UninjectButton.Font = Enum.Font.GothamBold
+KeyGate.UninjectButton.TextSize = 12
+KeyGate.UninjectButton.TextColor3 = CONFIG.Colors.Text
+KeyGate.UninjectButton.Text = "Close"
+KeyGate.UninjectButton.Active = true
+KeyGate.UninjectButton.Selectable = true
+KeyGate.UninjectButton.ZIndex = 102
+KeyGate.UninjectButton.Parent = KeyGate.Frame
+NewCorner(6, KeyGate.UninjectButton)
+NewStroke(KeyGate.UninjectButton, CONFIG.Colors.Stroke, 1, 0.2)
+
+KeyGate.Status = Instance.new("TextLabel")
+KeyGate.Status.BackgroundTransparency = 1
+KeyGate.Status.Position = UDim2.fromOffset(326, 342)
+KeyGate.Status.Size = UDim2.fromOffset(382, 43)
+KeyGate.Status.TextWrapped = true
+KeyGate.Status.TextXAlignment = Enum.TextXAlignment.Left
+KeyGate.Status.Font = Enum.Font.Gotham
+KeyGate.Status.TextSize = 11
+KeyGate.Status.TextColor3 = CONFIG.Colors.SubText
+KeyGate.Status.Text = "Waiting for license verification..."
+KeyGate.Status.ZIndex = 101
+KeyGate.Status.Parent = KeyGate.Frame
+
+-- Shared BRAVOHACK logo, rendered natively without downloading an image.
+function UI.CreateBrandLogo(parent, position, size, zIndex)
+    local mark = Instance.new("Frame")
+    mark.Name = "BravoBrandLogo"
+    mark.AnchorPoint = Vector2.new(0.5, 0.5)
+    mark.Position = position
+    mark.Size = UDim2.fromOffset(size, size)
+    mark.BackgroundTransparency = 1
+    mark.BorderSizePixel = 0
+    mark.ZIndex = zIndex
+    mark.Parent = parent
+
+    for i = 1, 5 do
+        local ring = Instance.new("Frame")
+        ring.AnchorPoint = Vector2.new(0.5, 0.5)
+        ring.Position = UDim2.fromScale(0.5, 0.5)
+        local dimension = (52 + i * 33) / 230
+        ring.Size = UDim2.fromScale(dimension, dimension)
+        ring.Rotation = 45
+        ring.BackgroundTransparency = 1
+        ring.BorderSizePixel = 0
+        ring.ZIndex = zIndex
+        ring.Parent = mark
+        NewCorner(math.max(2, math.round(size * 12 / 230)), ring)
+        NewStroke(ring, Color3.fromRGB(175,133,250), 1, 0.35 + i * 0.08)
+    end
+
+    local glyph = Instance.new("TextLabel")
+    glyph.Name = "Lettermark"
+    glyph.AnchorPoint = Vector2.new(0.5, 0.5)
+    glyph.Position = UDim2.fromScale(0.5, 0.483)
+    glyph.Size = UDim2.fromScale(0.4, 0.4)
+    glyph.BackgroundTransparency = 1
+    glyph.Font = Enum.Font.GothamBold
+    glyph.Text = "B"
+    glyph.TextSize = math.max(12, math.round(size * 64 / 230))
+    glyph.TextColor3 = Color3.fromRGB(239,225,255)
+    glyph.ZIndex = zIndex + 1
+    glyph.Parent = mark
+    return mark
+end
+
+do
+    local art = Instance.new("Frame")
+    art.Size = UDim2.fromOffset(280, 378)
+    art.Position = UDim2.fromOffset(16, 16)
+    art.BackgroundColor3 = Color3.new(1,1,1)
+    art.BorderSizePixel = 0
+    art.ClipsDescendants = true
+    art.ZIndex = 101
+    art.Parent = KeyGate.Frame
+    NewCorner(12, art)
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(Color3.fromRGB(57,30,95),Color3.fromRGB(14,15,28))
+    gradient.Rotation = 55
+    gradient.Parent = art
+    local function label(parent,text,x,y,w,h,size,color)
+        local l = Instance.new("TextLabel")
+        l.Position = UDim2.fromOffset(x,y); l.Size = UDim2.fromOffset(w,h)
+        l.Text = text; l.TextSize = size; l.Font = Enum.Font.GothamBold
+        l.TextColor3 = color; l.BackgroundTransparency = 1; l.ZIndex = 103
+        l.TextXAlignment = Enum.TextXAlignment.Left; l.Parent = parent
+        return l
+    end
+    KeyGate.BrandLogo = UI.CreateBrandLogo(art, UDim2.fromOffset(145,151), 230, 102)
+    label(art,"BRAVOHACK",22,260,235,34,25,CONFIG.Colors.Text)
+    label(art,"LICENSE ACCESS",23,296,235,20,11,Color3.fromRGB(186,157,225))
+    label(art,"Installation-bound verification",23,338,235,18,11,CONFIG.Colors.SubText)
+    label(KeyGate.Frame,"BRAVOHACK  /  ACCESS",326,33,382,24,12,CONFIG.Colors.Accent)
+    label(KeyGate.Frame,"LICENSE KEY",326,157,382,17,10,CONFIG.Colors.SubText)
+    local scale = Instance.new("UIScale")
+    scale.Parent = KeyGate.Frame
+    local function fit()
+        local cam = Workspace.CurrentCamera
+        if cam then scale.Scale = math.clamp(math.min((cam.ViewportSize.X-32)/740, (cam.ViewportSize.Y-32)/410), 0.1, 1) end
+    end
+    fit()
+end
+
+UI.MainFrame = Instance.new("Frame")
+UI.MainFrame.Name = "MainFrame"
+UI.MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+UI.MainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+UI.MainFrame.Size = CONFIG.Sizes.Window
+UI.MainFrame.BackgroundColor3 = CONFIG.Colors.Background
+UI.MainFrame.BackgroundTransparency = 0.015
+UI.MainFrame.BorderSizePixel = 0
+UI.MainFrame.ClipsDescendants = true
+UI.MainFrame.Visible = false
+UI.MainFrame.Parent = UI.ScreenGui
+State.MenuOpen = false
+NewCorner(12, UI.MainFrame)
+NewStroke(UI.MainFrame, CONFIG.Colors.Stroke, 1, 0.05)
+
+UI.UIScaleInst = Instance.new("UIScale")
+UI.UIScaleInst.Scale = 1
+UI.UIScaleInst.Parent = UI.MainFrame
+
+UI.TopBar = Instance.new("Frame")
+UI.TopBar.Name = "TopBar"
+UI.TopBar.Size = UDim2.new(1, 0, 0, CONFIG.Sizes.TopBar)
+UI.TopBar.BackgroundColor3 = CONFIG.Colors.Sidebar
+UI.TopBar.BorderSizePixel = 0
+UI.TopBar.Parent = UI.MainFrame
+NewCorner(8, UI.TopBar)
+
+UI.TopBarAccent = Instance.new("Frame")
+UI.TopBarAccent.Name = "AccentLine"
+UI.TopBarAccent.Size = UDim2.new(1, -36, 0, 1)
+UI.TopBarAccent.Position = UDim2.new(0, 18, 1, -2)
+UI.TopBarAccent.BackgroundColor3 = CONFIG.Colors.Accent
+UI.TopBarAccent.BorderSizePixel = 0
+UI.TopBarAccent.Parent = UI.TopBar
+NewCorner(2, UI.TopBarAccent)
+
+UI.TopBarMask = Instance.new("Frame")
+UI.TopBarMask.BackgroundColor3 = CONFIG.Colors.Sidebar
+UI.TopBarMask.BorderSizePixel = 0
+UI.TopBarMask.Size = UDim2.new(1, 0, 0, 12)
+UI.TopBarMask.Position = UDim2.new(0, 0, 1, -12)
+UI.TopBarMask.Parent = UI.TopBar
+
+UI.Title = Instance.new("TextLabel")
+UI.Title.BackgroundTransparency = 1
+UI.Title.Position = UDim2.new(0, 72, 0, 0)
+UI.Title.Size = UDim2.new(1, -292, 1, 0)
+UI.Title.Font = Enum.Font.GothamBold
+UI.Title.TextSize = 21
+UI.Title.TextColor3 = CONFIG.Colors.Text
+UI.Title.TextXAlignment = Enum.TextXAlignment.Left
+UI.Title.Text = "BRAVOHACK"
+UI.Title.Parent = UI.TopBar
+UI.BrandLogo = UI.CreateBrandLogo(UI.TopBar, UDim2.new(0, 39, 0.5, 0), 36, 3)
+
+UI.VersionLabel = Instance.new("TextLabel")
+UI.VersionLabel.Name = "VersionLabel"
+UI.VersionLabel.BackgroundTransparency = 1
+UI.VersionLabel.AnchorPoint = Vector2.new(1, 0.5)
+UI.VersionLabel.Position = UDim2.new(1, -76, 0.5, 0)
+UI.VersionLabel.Size = UDim2.fromOffset(70, 24)
+UI.VersionLabel.Font = Enum.Font.Gotham
+UI.VersionLabel.TextSize = 12
+UI.VersionLabel.TextColor3 = CONFIG.Colors.SubText
+UI.VersionLabel.TextXAlignment = Enum.TextXAlignment.Right
+UI.VersionLabel.Text = "v1.2.1"
+UI.VersionLabel.Parent = UI.TopBar
+
+
+UI.CloseButton = Instance.new("TextButton")
+UI.CloseButton.Size = UDim2.fromOffset(58, 28)
+UI.CloseButton.Position = UDim2.new(1, -68, 0.5, -14)
+UI.CloseButton.BackgroundColor3 = Color3.fromRGB(28, 28, 31)
+UI.CloseButton.Text = "CLOSE"
+UI.CloseButton.Font = Enum.Font.GothamMedium
+UI.CloseButton.TextSize = 9
+UI.CloseButton.TextColor3 = CONFIG.Colors.SubText
+UI.CloseButton.AutoButtonColor = false
+UI.CloseButton.Parent = UI.TopBar
+NewCorner(3, UI.CloseButton)
+
+
+UI.TopTabBar = Instance.new("ScrollingFrame")
+UI.TopTabBar.CanvasSize = UDim2.new()
+UI.TopTabBar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+UI.TopTabBar.ScrollBarThickness = 2
+UI.TopTabBar.ScrollBarImageColor3 = CONFIG.Colors.Accent
+UI.TopTabBar.Name = "TopTabBar"
+UI.TopTabBar.Size = UDim2.new(0, 202, 1, -CONFIG.Sizes.TopBar - CONFIG.Sizes.StatusBar)
+UI.TopTabBar.Position = UDim2.fromOffset(0, CONFIG.Sizes.TopBar)
+UI.TopTabBar.BackgroundColor3 = CONFIG.Colors.Sidebar
+UI.TopTabBar.BorderSizePixel = 0
+UI.TopTabBar.BackgroundTransparency = 0
+UI.TopTabBar.Parent = UI.MainFrame
+
+UI.TopTabLayout = Instance.new("UIListLayout")
+UI.TopTabLayout.FillDirection = Enum.FillDirection.Vertical
+UI.TopTabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+UI.TopTabLayout.Padding = UDim.new(0, 4)
+UI.TopTabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+UI.TopTabLayout.Parent = UI.TopTabBar
+
+UI.TopTabPadding = Instance.new("UIPadding")
+UI.TopTabPadding.PaddingLeft = UDim.new(0, 12)
+UI.TopTabPadding.PaddingRight = UDim.new(0, 12)
+UI.TopTabPadding.PaddingTop = UDim.new(0, 12)
+UI.TopTabPadding.PaddingBottom = UDim.new(0, 4)
+UI.TopTabPadding.Parent = UI.TopTabBar
+
+UI.Indicator = Instance.new("Frame")
+UI.Indicator.Size = UDim2.fromOffset(70, 2)
+UI.Indicator.BackgroundColor3 = CONFIG.Colors.Accent
+UI.Indicator.BorderSizePixel = 0
+UI.Indicator.ZIndex = 20
+UI.Indicator.Parent = UI.MainFrame
+NewCorner(0, UI.Indicator)
+
+UI.ContentArea = Instance.new("Frame")
+UI.ContentArea.Name = "ContentArea"
+UI.ContentArea.Size = UDim2.new(1, -202, 1, -CONFIG.Sizes.TopBar - CONFIG.Sizes.StatusBar)
+UI.ContentArea.Position = UDim2.fromOffset(202, CONFIG.Sizes.TopBar)
+UI.ContentArea.BackgroundTransparency = 1
+UI.ContentArea.Parent = UI.MainFrame
+
+UI.TabHeader = Instance.new("Frame")
+UI.TabHeader.Name = "TabHeader"
+UI.TabHeader.Size = UDim2.new(1, -40, 0, 56)
+UI.TabHeader.Position = UDim2.fromOffset(20, 12)
+UI.TabHeader.BackgroundTransparency = 1
+UI.TabHeader.Parent = UI.ContentArea
+
+UI.TabTitle = Instance.new("TextLabel")
+UI.TabTitle.Name = "TabTitle"
+UI.TabTitle.BackgroundTransparency = 1
+UI.TabTitle.Position = UDim2.fromOffset(0, 0)
+UI.TabTitle.Size = UDim2.new(0.55, -12, 0, 28)
+UI.TabTitle.Font = Enum.Font.GothamBold
+UI.TabTitle.TextSize = 22
+UI.TabTitle.TextColor3 = CONFIG.Colors.Text
+UI.TabTitle.TextXAlignment = Enum.TextXAlignment.Left
+UI.TabTitle.Text = "Visuals"
+UI.TabTitle.Parent = UI.TabHeader
+
+UI.TabAccent = Instance.new("Frame")
+UI.TabAccent.Name = "TabAccent"
+UI.TabAccent.Position = UDim2.fromOffset(0, 31)
+UI.TabAccent.Size = UDim2.fromOffset(26, 2)
+UI.TabAccent.BackgroundColor3 = CONFIG.Colors.Accent
+UI.TabAccent.BorderSizePixel = 0
+UI.TabAccent.Parent = UI.TabHeader
+NewCorner(2, UI.TabAccent)
+
+UI.TabDescription = Instance.new("TextLabel")
+UI.TabDescription.BackgroundTransparency = 1
+UI.TabDescription.Position = UDim2.fromOffset(0, 32)
+UI.TabDescription.Size = UDim2.new(0.55, -8, 0, 19)
+UI.TabDescription.Font = Enum.Font.Gotham
+UI.TabDescription.TextSize = 11
+UI.TabDescription.TextXAlignment = Enum.TextXAlignment.Left
+UI.TabDescription.TextColor3 = CONFIG.Colors.SubText
+UI.TabDescription.Parent = UI.TabHeader
+UI.TabAccent.Visible = false
+UI.Search = Instance.new("TextBox")
+UI.Search.Name = "FeatureSearch"
+UI.Search.AnchorPoint = Vector2.new(1, 0)
+UI.Search.Position = UDim2.new(1, 0, 0, 5)
+UI.Search.Size = UDim2.new(0.40, 0, 0, 35)
+UI.Search.BackgroundColor3 = CONFIG.Colors.Panel
+UI.Search.BorderSizePixel = 0
+UI.Search.Font = Enum.Font.Gotham
+UI.Search.TextSize = 12
+UI.Search.TextColor3 = CONFIG.Colors.Text
+UI.Search.PlaceholderColor3 = CONFIG.Colors.SubText
+UI.Search.PlaceholderText = "Search all tabs..."
+UI.Search.Text = ""
+UI.Search.ClearTextOnFocus = false
+UI.Search.Parent = UI.TabHeader
+NewCorner(8, UI.Search)
+NewStroke(UI.Search, CONFIG.Colors.Stroke, 1, 0.1)
+
+UI.StatusBar = Instance.new("Frame")
+UI.StatusBar.Size = UDim2.new(1, 0, 0, CONFIG.Sizes.StatusBar)
+UI.StatusBar.Position = UDim2.new(0, 0, 1, -CONFIG.Sizes.StatusBar)
+UI.StatusBar.BackgroundColor3 = CONFIG.Colors.Sidebar
+UI.StatusBar.BorderSizePixel = 0
+UI.StatusBar.Parent = UI.MainFrame
+
+UI.StatusDot = Instance.new("Frame")
+UI.StatusDot.Size = UDim2.fromOffset(0, 0)
+UI.StatusDot.Position = UDim2.fromOffset(0, 0)
+UI.StatusDot.BackgroundTransparency = 1
+UI.StatusDot.BorderSizePixel = 0
+UI.StatusDot.Parent = UI.StatusBar
+
+UI.ProfileImage = Instance.new("ImageLabel")
+UI.ProfileImage.Name = "ProfileImage"
+UI.ProfileImage.Size = UDim2.fromOffset(22, 22)
+UI.ProfileImage.Position = UDim2.fromOffset(10, 2)
+UI.ProfileImage.BackgroundColor3 = CONFIG.Colors.SwitchOff
+UI.ProfileImage.BorderSizePixel = 0
+UI.ProfileImage.Parent = UI.StatusBar
+NewCorner(7, UI.ProfileImage)
+
+UI.ProfileName = Instance.new("TextLabel")
+UI.ProfileName.Name = "ProfileName"
+UI.ProfileName.BackgroundTransparency = 1
+UI.ProfileName.Position = UDim2.fromOffset(40, 0)
+UI.ProfileName.Size = UDim2.new(1, -450, 1, 0)
+UI.ProfileName.Font = Enum.Font.GothamMedium
+UI.ProfileName.TextSize = 12
+UI.ProfileName.TextColor3 = CONFIG.Colors.Text
+UI.ProfileName.TextXAlignment = Enum.TextXAlignment.Left
+UI.ProfileName.TextTruncate = Enum.TextTruncate.AtEnd
+UI.ProfileName.Text = LocalPlayer.DisplayName .. "  @" .. LocalPlayer.Name
+UI.ProfileName.Parent = UI.StatusBar
+
+UI.KeyExpiryLabel = Instance.new("TextLabel")
+UI.KeyExpiryLabel.Name = "KeyExpiryLabel"
+UI.KeyExpiryLabel.AnchorPoint = Vector2.new(1, 0.5)
+-- Key status stays inside the main menu status bar.
+UI.KeyExpiryLabel.Position = UDim2.new(1, -116, 0.5, 0)
+UI.KeyExpiryLabel.Size = UDim2.fromOffset(150, 24)
+UI.KeyExpiryLabel.BackgroundColor3 = CONFIG.Colors.Panel
+UI.KeyExpiryLabel.BackgroundTransparency = 0
+UI.KeyExpiryLabel.BorderSizePixel = 0
+UI.KeyExpiryLabel.Font = Enum.Font.GothamBold
+UI.KeyExpiryLabel.TextSize = 13
+UI.KeyExpiryLabel.TextColor3 = CONFIG.Colors.SubText
+UI.KeyExpiryLabel.TextXAlignment = Enum.TextXAlignment.Center
+UI.KeyExpiryLabel.Text = "Key: --"
+UI.KeyExpiryLabel.TextTruncate = Enum.TextTruncate.AtEnd
+UI.KeyExpiryLabel.Visible = false
+UI.KeyExpiryLabel.ZIndex = 100
+UI.KeyExpiryLabel.Parent = UI.StatusBar
+NewCorner(6, UI.KeyExpiryLabel)
+NewStroke(UI.KeyExpiryLabel, CONFIG.Colors.Stroke, 1, 0.15)
+
+UI.ClockLabel = Instance.new("TextLabel")
+UI.ClockLabel.Name = "ClockLabel"
+UI.ClockLabel.AnchorPoint = Vector2.new(1, 0.5)
+UI.ClockLabel.Position = UDim2.new(1, -14, 0.5, 0)
+UI.ClockLabel.Size = UDim2.fromOffset(88, 24)
+UI.ClockLabel.BackgroundColor3 = CONFIG.Colors.Panel
+UI.ClockLabel.BorderSizePixel = 0
+UI.ClockLabel.Font = Enum.Font.GothamSemibold
+UI.ClockLabel.TextSize = 12
+UI.ClockLabel.TextColor3 = CONFIG.Colors.Text
+UI.ClockLabel.TextXAlignment = Enum.TextXAlignment.Center
+UI.ClockLabel.Text = "--:--"
+UI.ClockLabel.Parent = UI.StatusBar
+NewCorner(6, UI.ClockLabel)
+NewStroke(UI.ClockLabel, CONFIG.Colors.Stroke, 1, 0.15)
+
+local function GetRequestFunction()
+    local candidates = {
+        function()
+            return type(request) == "function" and request or nil
+        end,
+        function()
+            return type(http_request) == "function" and http_request or nil
+        end,
+        function()
+            return type(http) == "table" and type(http.request) == "function" and http.request or nil
+        end,
+        function()
+            return type(syn) == "table" and type(syn.request) == "function" and syn.request or nil
+        end,
+        function()
+            return type(fluxus) == "table" and type(fluxus.request) == "function" and fluxus.request or nil
+        end,
+    }
+
+    for _, getter in ipairs(candidates) do
+        local ok, fn = pcall(getter)
+        if ok and type(fn) == "function" then
+            return fn
+        end
+    end
+
+    return nil
+end
+
+-- A persistent, random installation token; no hardware serials or machine fingerprint.
+local function GetInstallationID()
+    if type(readfile)~="function" or type(writefile)~="function" then return nil end
+    local path="BravoHack/installation.id"
+    local function valid(value)
+        if type(value)~="string" then return false end
+        return #value==36 and value:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$")~=nil
+    end
+    local ok,stored=pcall(readfile,path)
+    if ok and valid(stored) then return string.lower(stored) end
+    if ok and stored~="" then return nil end
+    if type(makefolder)=="function" then pcall(makefolder,"BravoHack") end
+    local generated=string.lower(game:GetService("HttpService"):GenerateGUID(false))
+    if not valid(generated) then return nil end
+    local written=pcall(writefile,path,generated)
+    if not written then return nil end
+    local confirmed,readback=pcall(readfile,path)
+    if confirmed and valid(readback) then return string.lower(readback) end
+    return nil
+end
+
+local function AuthorizeKeyWithAPI(key)
+    local requestFn = GetRequestFunction()
+    if not requestFn then
+        return false, "Executor has no supported HTTP request function."
+    end
+
+    local HttpService = game:GetService("HttpService")
+    local okEncode, body = pcall(function()
+        return HttpService:JSONEncode({
+            key = tostring(key),
+            userId = tostring(LocalPlayer.UserId), -- legacy account-bound keys only
+            deviceId = GetInstallationID(),
+        })
+    end)
+
+    if not okEncode then
+        return false, "Failed to encode API request."
+    end
+
+    local requestData = {
+        Url = "https://bravohack.tmneijsel.workers.dev",
+        Method = "POST",
+        Headers = {
+            ["Content-Type"] = "application/json",
+            ["Accept"] = "application/json",
+        },
+        Body = body,
+    }
+
+    local okRequest, response = pcall(function()
+        return requestFn(requestData)
+    end)
+
+    if not okRequest then
+        return false, "API request failed."
+    end
+
+    if type(response) ~= "table" then
+        return false, "API returned an invalid response: " .. tostring(response)
+    end
+
+    local statusCode = tonumber(
+        response.StatusCode
+        or response.Status
+        or response.statusCode
+        or response.status
+        or response.Code
+        or response.code
+        or 0
+    ) or 0
+
+    local responseBody =
+        response.Body
+        or response.body
+        or response.ResponseBody
+        or response.responseBody
+
+    if type(responseBody) ~= "string" then
+        return false, "API returned no response body. HTTP status: " .. tostring(statusCode)
+    end
+
+    if responseBody == "" then
+        return false, "API returned an empty response. HTTP status: " .. tostring(statusCode)
+    end
+
+    local decodeOk, data = pcall(function()
+        return HttpService:JSONDecode(responseBody)
+    end)
+
+    if not decodeOk or type(data) ~= "table" then
+        return false, "API returned invalid JSON. HTTP " .. tostring(statusCode)
+    end
+
+    if statusCode == 200 and data.ok == true then
+        local expiryTimestamp = nil
+        if type(data.expiresAt) == "string" and data.expiresAt ~= "" then
+            local dateOk, parsedDate = pcall(function()
+                return DateTime.fromIsoDate(data.expiresAt)
+            end)
+            if dateOk and parsedDate then
+                expiryTimestamp = parsedDate.UnixTimestamp
+            end
+        end
+
+        if data.expiresAt ~= nil and (not expiryTimestamp or expiryTimestamp <= os.time()) then
+            return false, "Invalid or expired license."
+        end
+        if not expiryTimestamp and data.permanent ~= true then
+            return false, "License expiry missing."
+        end
+        local installation=data.bindingType=="installation"
+        State.LicenseBinding=installation and "installation" or "account"
+        return true, installation and "Access granted. License bound to this installation." or "Access granted. Legacy account-bound license.", expiryTimestamp
+    end
+
+    if statusCode == 404 and data.error == "INVALID_KEY" then
+        return false, "Invalid key."
+    end
+
+    if statusCode == 409 and data.error == "KEY_ALREADY_USED" then
+        return false, data.bindingType=="installation" and "This key belongs to another installation." or "This key belongs to another Roblox account."
+    end
+
+    if statusCode == 400 and (data.error=="DEVICE_ID_REQUIRED" or data.error=="INVALID_DEVICE_ID") then
+        return false, "This license requires writable local installation storage. Do not delete installation.id."
+    end
+
+    if statusCode == 410 and data.error == "KEY_EXPIRED" then
+        return false, "This key has expired. Please get a new key."
+    end
+
+    if statusCode == 503 and data.error == "KEY_SOURCE_UNAVAILABLE" then
+        return false, "API is online, but GitHub Keys.txt is unavailable."
+    end
+
+    if statusCode >= 500 then
+        return false, "API server error (" .. tostring(statusCode) .. "): " .. tostring(data.error or data.message or "unknown error")
+    end
+
+    return false, tostring(data.message or data.error or ("Key authorization failed. HTTP " .. tostring(statusCode)))
+end
+
+
+local categories = {"Combat", "Triggerbot", "Advanced", "Rage", "Spinbot", "Visuals", "Crosshair", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Performance", "Config", "Settings"}
+local Pages = {}
+local SidebarButtons = {}
+local PageBasePositions = {}
+
+UI.TabMetadata = {
+    Combat = {"Aim Assistance", " ", "target"},
+    Triggerbot = {"Triggerbot", " ", "target"},
+    Advanced = {"Advanced", " ", "sliders"},
+    Rage = {"Rage", " ", "target"},
+    Spinbot = {"Spinbot", " ", "radar"},
+    Visuals = {"Visuals", " ", "eye"},
+    Crosshair = {"Crosshair", " ", "target"},
+    Radar = {"Radar", " ", "radar"},
+    Movement = {"Movement", " ", "move"},
+    Player = {"Player", " ", "person"},
+    Camera = {"Camera", " ", "camera"},
+    World = {"World", " ", "globe"},
+    Misc = {"Utilities", " ", "grid"},
+    Lua = {"Lua Modules", " ", "code"},
+    Performance = {"Performance", " ", "sliders"},
+    Config = {"Configurations", " ", "folder"},
+    Settings = {"UI Settings", " ", "sliders"},
+}
+-- Monochrome vector icons drawn using native UI primitives, with no external asset IDs.
+function UI.DrawNavIcon(parent, kind)
+    local root = Instance.new("Frame")
+    root.Name = "NavIcon"
+    root.BackgroundTransparency = 1
+    root.Size = UDim2.fromOffset(18, 18)
+    root.Position = UDim2.new(0, 10, 0.5, -9)
+    root.Parent = parent
+    local function shape(x,y,w,h,rotation,outline,round)
+        local f = Instance.new("Frame")
+        f.Size = UDim2.fromOffset(w,h)
+        f.Position = UDim2.fromOffset(x,y)
+        f.Rotation = rotation or 0
+        f.BackgroundColor3 = CONFIG.Colors.Accent
+        f.BackgroundTransparency = outline and 1 or 0
+        f.BorderSizePixel = 0
+        f.Parent = root
+        if round then NewCorner(round,f) end
+        if outline then NewStroke(f,CONFIG.Colors.Accent,1.3,0) end
+        return f
+    end
+    if kind == "target" or kind == "radar" then
+        shape(3,3,12,12,0,true,8); shape(8,8,2,2,0,false,2)
+        if kind == "target" then shape(8,0,2,5); shape(8,13,2,5); shape(0,8,5,2); shape(13,8,5,2)
+        else shape(8,5,7,1.5,-45) end
+    elseif kind == "eye" then
+        shape(2,5,14,8,0,true,8); shape(7,7,4,4,0,false,4)
+    elseif kind == "camera" then
+        shape(2,5,14,10,0,true,2); shape(6,7,6,6,0,true,5); shape(5,3,5,2)
+    elseif kind == "person" then
+        shape(6,1,6,6,0,true,5); shape(3,9,12,7,0,true,5)
+    elseif kind == "globe" then
+        shape(2,2,14,14,0,true,9); shape(6,2,6,14,0,true,6); shape(3,8,12,1.5)
+    elseif kind == "move" then
+        shape(2,8,14,2); shape(3,5,5,1.5,-45); shape(3,11,5,1.5,45); shape(10,5,5,1.5,45); shape(10,11,5,1.5,-45)
+    elseif kind == "folder" then
+        shape(2,5,14,10,0,true,2); shape(3,3,6,3,0,false,1)
+    elseif kind == "code" then
+        shape(2,6,6,1.5,-45); shape(2,10,6,1.5,45); shape(10,6,6,1.5,45); shape(10,10,6,1.5,-45)
+    elseif kind == "grid" then
+        for x=0,1 do for y=0,1 do shape(3+x*7,3+y*7,5,5,0,true,1) end end
+    else
+        for y=0,2 do shape(2,4+y*5,14,1.5); shape(5+(y%2)*5,2+y*5,3,5,0,false,1) end
+    end
+end
+
+for i, name in ipairs(categories) do
+    local page = Instance.new("ScrollingFrame")
+    page.Name = name
+    page.Size = UDim2.new(1, -40, 1, -84)
+    page.Position = UDim2.fromOffset(20, 76)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 4
+    page.ScrollBarImageColor3 = CONFIG.Colors.Accent
+    page.CanvasSize = UDim2.new()
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = (name == State.CurrentTab)
+    page.Parent = UI.ContentArea
+    local pagePadding = Instance.new("UIPadding")
+    pagePadding.PaddingTop = UDim.new(0, 2)
+    pagePadding.PaddingBottom = UDim.new(0, 10)
+    pagePadding.PaddingRight = UDim.new(0, 8)
+    pagePadding.Parent = page
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 8)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = page
+    Pages[name] = page
+    PageBasePositions[name] = page.Position
+    if name == "Combat" or name == "Visuals" or name == "Movement" or name == "Misc" then
+        local group = Instance.new("TextLabel")
+        group.Size = UDim2.new(1,0,0,16)
+        group.BackgroundTransparency = 1
+        group.Font = Enum.Font.GothamMedium
+        group.TextSize = 10
+        group.TextColor3 = CONFIG.Colors.SubText
+        group.TextXAlignment = Enum.TextXAlignment.Left
+        group.Text = name == "Combat" and "  COMBAT" or name == "Visuals" and "  VISUALS" or name == "Movement" and "  WORLD / PLAYER" or "  OTHER"
+        group.LayoutOrder = i*2-1
+        group.Parent = UI.TopTabBar
+    end
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Size = UDim2.new(1,0,0,28)
+    btn.BackgroundColor3 = CONFIG.Colors.Accent
+    btn.BackgroundTransparency = 1
+    btn.Text = "            " .. UI.TabMetadata[name][1]
+    btn.Font = Enum.Font.GothamMedium
+    btn.TextSize = 12
+    btn.TextColor3 = CONFIG.Colors.SubText
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.AutoButtonColor = false
+    btn.Active = true
+    btn.ZIndex = 10
+    btn.LayoutOrder = i*2
+    btn.Selectable = true
+    btn.Parent = UI.TopTabBar
+    NewCorner(7, btn)
+    UI.DrawNavIcon(btn, UI.TabMetadata[name][3])
+    SidebarButtons[name] = btn
+end
+
+local function RefreshTabVisuals()
+    UI.Indicator.Visible = false
+    for tabName, tabButton in pairs(SidebarButtons) do
+        local selected = tabName == State.CurrentTab
+        Tween(tabButton, TI_FAST, {
+            TextColor3 = selected and CONFIG.Colors.Text or CONFIG.Colors.SubText,
+            BackgroundTransparency = selected and 0.35 or 1,
+        })
+    end
+    local info = UI.TabMetadata[State.CurrentTab]
+    if info then UI.TabTitle.Text = info[1]; UI.TabDescription.Text = info[2] end
+end
+
+local function SwitchTab(name)
+    if not Pages[name] or not SidebarButtons[name] then return end
+    local previousPage = Pages[State.CurrentTab]
+    if previousPage then previousPage.Visible = false end
+    State.CurrentTab = name
+    UI.Search.Text = ""
+    Pages[name].Visible = true
+    RefreshTabVisuals()
+end
+for name, btn in pairs(SidebarButtons) do
+    btn.MouseEnter:Connect(function()
+        if State.CurrentTab ~= name then Tween(btn, TI_FAST, {BackgroundTransparency = 0.88, TextColor3 = CONFIG.Colors.Text}) end
+    end)
+    btn.MouseLeave:Connect(RefreshTabVisuals)
+    btn.MouseButton1Click:Connect(function() SwitchTab(name) end)
+end
+task.defer(RefreshTabVisuals)
+
+
+
+-- The tabs deliberately have no feature cards or gameplay callbacks.
+-- Only the menu, navigation, key verification and UI lifecycle are active.
+local KeyExpiresAt
+local verificationBusy = false
+local rememberPath = "BravoHack/RustUI/remembered.key"
+
+local function ensureStorage()
+    if type(makefolder) == "function" then
+        pcall(makefolder, "BravoHack")
+        pcall(makefolder, "BravoHack/RustUI")
+    end
+end
+local function rememberKey(key)
+    if type(writefile) ~= "function" then return false end
+    ensureStorage()
+    return pcall(writefile, rememberPath, key or "")
+end
+local function loadRemembered()
+    if type(readfile) ~= "function" then return nil end
+    local ok, key = pcall(readfile, rememberPath)
+    if ok and type(key) == "string" and #key > 0 and #key <= 512 then return key end
+end
+local function status(message, color)
+    if not unloaded and KeyGate.Gui.Parent then
+        KeyGate.Status.Text = message
+        KeyGate.Status.TextColor3 = color or CONFIG.Colors.SubText
+    end
+end
+
+-- Compact opt-in checkbox; key storage is separate from the original client,
+-- while installation.id is shared so existing installation-bound keys can be reused.
+local remember = Instance.new("TextButton")
+remember.Name = "RememberKey"
+remember.Size = UDim2.fromOffset(382, 18)
+remember.Position = UDim2.fromOffset(326, 326)
+remember.BackgroundTransparency = 1
+remember.Font = Enum.Font.GothamMedium
+remember.TextSize = 11
+remember.TextXAlignment = Enum.TextXAlignment.Left
+remember.TextColor3 = CONFIG.Colors.SubText
+remember.ZIndex = 103
+remember.Parent = KeyGate.Frame
+local function refreshRemember()
+    remember.Text = (State.Features.AutoRememberKey and "[x] " or "[ ] ") .. "Remember key"
+end
+refreshRemember()
+connect(remember.Activated, function()
+    if verificationBusy then return end
+    State.Features.AutoRememberKey = not State.Features.AutoRememberKey
+    if not State.Features.AutoRememberKey then rememberKey(nil) end
+    refreshRemember()
+end)
+
+local function closeMenu()
+    State.MenuOpen = false
+    UI.MainFrame.Visible = false
+end
+local function openMenu()
+    if unloaded or not State.KeyAuthorized then return end
+    State.MenuOpen = true
+    UI.MainFrame.Visible = true
+end
+local function unload()
+    if unloaded then return end
+    unloaded = true
+    State.KeyAuthorized = false
+    State.MenuOpen = false
+    for _, conn in ipairs(connections) do conn:Disconnect() end
+    table.clear(connections)
+    UI.ScreenGui:Destroy()
+    KeyGate.Gui:Destroy()
+    if _G.__BravoHackRustUnload == unload then _G.__BravoHackRustUnload = nil end
+end
+_G.__BravoHackRustUnload = unload
+
+local function unlock(expiresAt)
+    if unloaded then return end
+    KeyExpiresAt = expiresAt
+    State.KeyAuthorized = true
+    KeyGate.Input.Text = ""
+    KeyGate.Gui.Enabled = false
+    UI.KeyExpiryLabel.Visible = true
+    openMenu()
+end
+
+local function submit()
+    if unloaded or verificationBusy or State.KeyAuthorized then return end
+    local key = KeyGate.Input.Text:gsub("%s+", "")
+    if key == "" or #key > 512 then
+        status("Enter a valid license key.", CONFIG.Colors.Red)
+        return
+    end
+    verificationBusy = true
+    KeyGate.Button.Text = "VERIFYING..."
+    status("Checking key with external API...")
+    local ok, valid, message, expiresAt = pcall(AuthorizeKeyWithAPI, key)
+    verificationBusy = false
+    if unloaded then return end
+    KeyGate.Button.Text = "VERIFY & UNLOCK"
+    if not ok or not valid then
+        status(ok and (message or "Invalid key.") or "License verification failed.", CONFIG.Colors.Red)
+        return
+    end
+    if State.Features.AutoRememberKey then
+        if not rememberKey(key) then
+            status("Access granted; key could not be saved.", CONFIG.Colors.SubText)
+        end
+    else
+        rememberKey(nil)
+    end
+    unlock(expiresAt)
+end
+
+connect(KeyGate.Button.Activated, submit)
+connect(KeyGate.Input.FocusLost, function(enterPressed)
+    if enterPressed then submit() end
+end)
+connect(KeyGate.GetKeyButton.Activated, function()
+    local copy = setclipboard or toclipboard or set_clipboard or writeclipboard
+    if type(copy) == "function" and pcall(copy, "https://bravohack.tmneijsel.workers.dev") then
+        status("Key API link copied.", CONFIG.Colors.Green)
+    else
+        status("Clipboard unavailable.", CONFIG.Colors.SubText)
+    end
+end)
+connect(KeyGate.UninjectButton.Activated, unload)
+connect(UI.CloseButton.Activated, closeMenu)
+connect(UserInputService.InputBegan, function(input, processed)
+    if processed or UserInputService:GetFocusedTextBox() or not State.KeyAuthorized then return end
+    if input.KeyCode == CONFIG.Keybinds.ToggleMenu then
+        if State.MenuOpen then closeMenu() else openMenu() end
+    end
+end)
+
+-- Search is navigation-only. No feature implementations exist.
+connect(UI.Search:GetPropertyChangedSignal("Text"), function()
+    local query = UI.Search.Text:lower()
+    for name, button in pairs(SidebarButtons) do
+        button.Visible = query == "" or (name .. " " .. UI.TabMetadata[name][1]):lower():find(query, 1, true) ~= nil
+    end
+end)
+
+-- Original header can be dragged; viewport scaling keeps the menu on-screen.
+do
+    local dragStart, startPosition, dragInput
+    UI.TopBar.Active = true
+    connect(UI.TopBar.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragStart, startPosition, dragInput = input.Position, UI.MainFrame.Position, input
+        end
+    end)
+    connect(UserInputService.InputChanged, function(input)
+        if not dragStart then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement and input ~= dragInput then return end
+        local delta = input.Position - dragStart
+        UI.MainFrame.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
+    end)
+    connect(UserInputService.InputEnded, function(input)
+        if input == dragInput then dragStart, startPosition, dragInput = nil, nil, nil end
+    end)
+    local cameraConnection
+    local function fit()
+        if unloaded then return end
+        local cam = Workspace.CurrentCamera
+        if cam then
+            UI.UIScaleInst.Scale = math.clamp(math.min((cam.ViewportSize.X - 32)/1120, (cam.ViewportSize.Y - 32)/660), 0.1, 1)
+        end
+    end
+    local function rebindCamera()
+        if cameraConnection then cameraConnection:Disconnect() end
+        local cam = Workspace.CurrentCamera
+        if cam then cameraConnection = connect(cam:GetPropertyChangedSignal("ViewportSize"), fit) end
+        fit()
+    end
+    connect(Workspace:GetPropertyChangedSignal("CurrentCamera"), rebindCamera)
+    rebindCamera()
+end
+
+-- Lightweight, UI-only clock and license countdown.
+task.spawn(function()
+    while not unloaded and UI.ScreenGui.Parent do
+        local ok, clock = pcall(function() return DateTime.now():FormatLocalTime("HH:mm", "en-us") end)
+        UI.ClockLabel.Text = ok and clock or os.date("%H:%M")
+        if State.KeyAuthorized then
+            if KeyExpiresAt then
+                local remaining = math.max(0, math.floor(KeyExpiresAt - os.time()))
+                UI.KeyExpiryLabel.Text = string.format("Key: %dh %02dm", math.floor(remaining/3600), math.floor(remaining/60)%60)
+                UI.KeyExpiryLabel.TextColor3 = remaining <= 300 and CONFIG.Colors.Red or CONFIG.Colors.Green
+                if remaining <= 0 then
+                    State.KeyAuthorized = false
+                    closeMenu()
+                    KeyGate.Gui.Enabled = true
+                    status("License expired. Enter a new key.", CONFIG.Colors.Red)
+                end
+            else
+                UI.KeyExpiryLabel.Text = "Key: Permanent"
+                UI.KeyExpiryLabel.TextColor3 = CONFIG.Colors.Green
+            end
+        end
+        task.wait(1)
+    end
+end)
+
+task.spawn(function()
+    local ok, image = pcall(function()
+        return Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+    end)
+    if not unloaded and ok and image then UI.ProfileImage.Image = image end
+end)
+local remembered = loadRemembered()
+if remembered then
+    State.Features.AutoRememberKey = true
+    refreshRemember()
+    KeyGate.Input.Text = remembered
+    task.defer(submit)
+end
+print("[BRAVOHACK-Rust] UI loaded. RightShift opens/closes the menu after verification.")
