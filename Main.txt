@@ -774,6 +774,7 @@ end)
 connect(KeyGate.UninjectButton.Activated, unload)
 connect(UI.CloseButton.Activated, closeMenu)
 connect(UserInputService.InputBegan, function(input, processed)
+    if UI.DispatchKeybind and UI.DispatchKeybind(input, processed) then return end
     if processed or UserInputService:GetFocusedTextBox() or not State.KeyAuthorized then return end
     if input.KeyCode == CONFIG.Keybinds.ToggleMenu then
         if State.MenuOpen then closeMenu() else openMenu() end
@@ -868,14 +869,28 @@ do
         Fullbright=false, RemoveFog=false, DisableShadows=false, ReduceParticles=false, ParticleReduction=75,
         LoopWalkSpeed=false, WalkSpeed=16, LoopJumpPower=false, JumpPower=50, JumpHeight=7.2,
         Sprint=false, SprintSpeed=32, SlowWalk=false, SlowWalkSpeed=8, InfiniteJump=false, BunnyHop=false, Noclip=false,
-        LowPerformance=false, UIScale=1,
+        LowPerformance=false, UIScale=1, Notifications=true,
     }
     local options = table.clone(defaults)
     local refs, limits = {}, {}
+    local bindButtons, bindCallbacks, bindDefaults, bindingKinds = {}, {}, {}, {}
+    local listening
+    local featureRows={}
     local activeTab = "Visuals"
     local statusText
+    local toast
+    local toastVersion=0
     local function tell(message)
         if statusText then statusText.Text = message end
+        if toast and options.Notifications and not unloaded then
+            toastVersion+=1
+            local version=toastVersion
+            toast.Text=message
+            toast.Visible=true
+            task.delay(2.5,function()
+                if not unloaded and toast.Parent and version==toastVersion then toast.Visible=false end
+            end)
+        end
     end
     local function eligible()
         return not unloaded and State.KeyAuthorized
@@ -889,6 +904,22 @@ do
     overlay.IgnoreGuiInset = true
     overlay.DisplayOrder = UI.ScreenGui.DisplayOrder - 1
     overlay.Parent = PlayerGui
+    toast=Instance.new("TextLabel")
+    toast.Name="DegradeNotification"
+    toast.AnchorPoint=Vector2.new(1,1)
+    toast.Position=UDim2.new(1,-20,1,-20)
+    toast.Size=UDim2.fromOffset(320,48)
+    toast.BackgroundColor3=colors.Panel
+    toast.TextColor3=colors.Text
+    toast.TextSize=13
+    toast.Font=Enum.Font.GothamMedium
+    toast.TextWrapped=true
+    toast.BorderSizePixel=0
+    toast.Visible=false
+    toast.ZIndex=80
+    toast.Parent=overlay
+    NewCorner(8,toast)
+    NewStroke(toast,colors.Accent,1,0.2)
     local function frame(parent, name, z)
         local o=Instance.new("Frame")
         o.Name=name
@@ -915,12 +946,69 @@ do
     -- Sidebar, pages and lightweight native controls.
     UI.ContentArea.Size=UDim2.new(1,-202,1,-CONFIG.Sizes.TopBar-CONFIG.Sizes.StatusBar)
     UI.ContentArea.Position=UDim2.fromOffset(202,CONFIG.Sizes.TopBar)
-    local side=Instance.new("Frame")
+    function UI.DrawNavIcon(parent, kind)
+        local root = Instance.new("Frame")
+        root.Name = "NavIcon"
+        root.BackgroundTransparency = 1
+        root.Size = UDim2.fromOffset(18, 18)
+        root.Position = UDim2.new(0, 10, 0.5, -9)
+        root.Parent = parent
+        local function shape(x,y,w,h,rotation,outline,round)
+            local f = Instance.new("Frame")
+            f.Size = UDim2.fromOffset(w,h)
+            f.Position = UDim2.fromOffset(x,y)
+            f.Rotation = rotation or 0
+            f.BackgroundColor3 = CONFIG.Colors.Accent
+            f.BackgroundTransparency = outline and 1 or 0
+            f.BorderSizePixel = 0
+            f.Parent = root
+            if round then NewCorner(round,f) end
+            if outline then NewStroke(f,CONFIG.Colors.Accent,1.3,0) end
+            return f
+        end
+        if kind == "target" or kind == "radar" then
+            shape(3,3,12,12,0,true,8); shape(8,8,2,2,0,false,2)
+            if kind == "target" then shape(8,0,2,5); shape(8,13,2,5); shape(0,8,5,2); shape(13,8,5,2)
+            else shape(8,5,7,1.5,-45) end
+        elseif kind == "eye" then
+            shape(2,5,14,8,0,true,8); shape(7,7,4,4,0,false,4)
+        elseif kind == "camera" then
+            shape(2,5,14,10,0,true,2); shape(6,7,6,6,0,true,5); shape(5,3,5,2)
+        elseif kind == "person" then
+            shape(6,1,6,6,0,true,5); shape(3,9,12,7,0,true,5)
+        elseif kind == "globe" then
+            shape(2,2,14,14,0,true,9); shape(6,2,6,14,0,true,6); shape(3,8,12,1.5)
+        elseif kind == "move" then
+            shape(2,8,14,2); shape(3,5,5,1.5,-45); shape(3,11,5,1.5,45); shape(10,5,5,1.5,45); shape(10,11,5,1.5,-45)
+        elseif kind == "folder" then
+            shape(2,5,14,10,0,true,2); shape(3,3,6,3,0,false,1)
+        elseif kind == "code" then
+            shape(2,6,6,1.5,-45); shape(2,10,6,1.5,45); shape(10,6,6,1.5,45); shape(10,10,6,1.5,-45)
+        elseif kind == "grid" then
+            for x=0,1 do for y=0,1 do shape(3+x*7,3+y*7,5,5,0,true,1) end end
+        else
+            for y=0,2 do shape(2,4+y*5,14,1.5); shape(5+(y%2)*5,2+y*5,3,5,0,false,1) end
+        end
+    end
+    
+    local side=Instance.new("ScrollingFrame")
+    side.CanvasSize=UDim2.new()
+    side.AutomaticCanvasSize=Enum.AutomaticSize.Y
+    side.ScrollBarThickness=2
+    side.ScrollBarImageColor3=colors.Accent
     side.Size=UDim2.new(0,202,1,-CONFIG.Sizes.TopBar-CONFIG.Sizes.StatusBar)
     side.Position=UDim2.fromOffset(0,CONFIG.Sizes.TopBar)
     side.BackgroundColor3=colors.Sidebar
     side.BorderSizePixel=0
     side.Parent=UI.MainFrame
+    local sideLayout=Instance.new("UIListLayout")
+    sideLayout.Padding=UDim.new(0,4)
+    sideLayout.SortOrder=Enum.SortOrder.LayoutOrder
+    sideLayout.Parent=side
+    local sidePadding=Instance.new("UIPadding")
+    sidePadding.PaddingLeft=UDim.new(0,12);sidePadding.PaddingRight=UDim.new(0,12)
+    sidePadding.PaddingTop=UDim.new(0,12);sidePadding.PaddingBottom=UDim.new(0,8)
+    sidePadding.Parent=side
     local title=label(UI.ContentArea,"Visuals",22)
     title.Position=UDim2.fromOffset(20,12)
     title.Size=UDim2.new(1,-40,0,30)
@@ -929,13 +1017,16 @@ do
     statusText.Position=UDim2.fromOffset(20,44)
     statusText.Size=UDim2.new(1,-40,0,20)
     local pages, nav={},{}
+    local search
+    local searchResults
     local function switch(name)
         activeTab=name
+        if search and search.Text~="" then search.Text="" end
+        if searchResults then searchResults.Visible=false end
         title.Text=name
         for key,page in pairs(pages) do
             page.Visible=key==name
-            nav[key].BackgroundColor3=key==name and Color3.fromRGB(51,35,72) or colors.Sidebar
-            nav[key].TextColor3=key==name and colors.Text or colors.SubText
+            Tween(nav[key],TI_FAST,{BackgroundTransparency=key==name and 0.35 or 1,TextColor3=key==name and colors.Text or colors.SubText})
         end
     end
     local function button(parent,text)
@@ -951,19 +1042,33 @@ do
         NewCorner(7,b)
         return b
     end
-    for i,name in ipairs({"Visuals","Combat","Camera","Movement","World","Config","Settings"}) do
-        local b=button(side,"       "..name)
+    local tabOrder={"Visuals","Combat","Camera","Movement","World","Config","Settings"}
+    local tabIcons={Visuals="eye",Combat="target",Camera="camera",Movement="move",World="globe",Config="folder",Settings="sliders"}
+    for i,name in ipairs(tabOrder) do
+        if name=="Visuals" or name=="Camera" or name=="Config" then
+            local group=label(side,name=="Visuals" and "  COMBAT / VISUALS" or name=="Camera" and "  WORLD / PLAYER" or "  OTHER",10)
+            group.TextColor3=colors.SubText
+            group.Size=UDim2.new(1,0,0,16)
+            group.LayoutOrder=i*2-1
+        end
+        local b=button(side,"            "..name)
+        b.Name=name
         b.TextXAlignment=Enum.TextXAlignment.Left
-        b.Size=UDim2.new(1,-24,0,38)
-        b.Position=UDim2.fromOffset(12,12+(i-1)*44)
-        local dot=Instance.new("Frame")
-        dot.Size=UDim2.fromOffset(7,7)
-        dot.Position=UDim2.new(0,13,0.5,-3)
-        dot.BackgroundColor3=colors.Accent
-        dot.BorderSizePixel=0
-        dot.Parent=b
-        NewCorner(4,dot)
+        b.Size=UDim2.new(1,0,0,30)
+        b.LayoutOrder=i*2
+        b.BackgroundColor3=colors.Accent
+        b.BackgroundTransparency=1
+        b.AutoButtonColor=false
+        b.TextSize=12
+        b.ZIndex=10
+        UI.DrawNavIcon(b,tabIcons[name])
         nav[name]=b
+        connect(b.MouseEnter,function()
+            if activeTab~=name then Tween(b,TI_FAST,{BackgroundTransparency=0.88,TextColor3=colors.Text}) end
+        end)
+        connect(b.MouseLeave,function()
+            if activeTab~=name then Tween(b,TI_FAST,{BackgroundTransparency=1,TextColor3=colors.SubText}) end
+        end)
         local page=Instance.new("ScrollingFrame")
         page.Size=UDim2.new(1,-40,1,-82)
         page.Position=UDim2.fromOffset(20,72)
@@ -1000,101 +1105,233 @@ do
     end
     local function section(page,text)
         order+=1
-        local l=label(pages[page],text,12)
-        l.TextColor3=colors.AccentHover
-        l.Size=UDim2.new(1,0,0,23)
-        l.LayoutOrder=order
+        local row=Instance.new("Frame")
+        row.Name="SectionHeader"
+        row.Size=UDim2.new(1,0,0,28)
+        row.BackgroundTransparency=1;row.BorderSizePixel=0
+        row.LayoutOrder=order;row.Parent=pages[page]
+        local l=label(row,text,12)
+        l.Font=Enum.Font.GothamBold;l.TextColor3=colors.SubText
+        l.Position=UDim2.fromOffset(12,0);l.Size=UDim2.new(1,-12,1,0)
+        local accent=Instance.new("Frame")
+        accent.Size=UDim2.fromOffset(3,14);accent.Position=UDim2.fromOffset(0,7)
+        accent.BackgroundColor3=colors.Accent;accent.BorderSizePixel=0;accent.Parent=row
+        NewCorner(1,accent)
     end
-    local function toggle(page,key,text,callback)
-        local row=card(page,37)
-        local l=label(row,text,13)
-        l.Position=UDim2.fromOffset(13,0)
-        l.Size=UDim2.new(1,-75,1,0)
-        local b=button(row,"")
-        b.Size=UDim2.fromOffset(40,22)
-        b.Position=UDim2.new(1,-54,0.5,-11)
-        local knob=Instance.new("Frame")
-        knob.Size=UDim2.fromOffset(14,14)
-        knob.BackgroundColor3=colors.Text
-        knob.BorderSizePixel=0
-        knob.Parent=b
-        NewCorner(99,knob)
-        local function sync()
-            b.BackgroundColor3=options[key] and colors.Accent or colors.SwitchOff
-            knob.Position=UDim2.fromOffset(options[key] and 22 or 4,4)
+    local function bindingLabel(binding)
+        return typeof(binding)=="EnumItem" and binding.Name or "Not set"
+    end
+    local function syncBindings()
+        for id,b in pairs(bindButtons) do
+            b.Text=listening==id and "press..." or bindingLabel(CONFIG.Keybinds[id])
+            b.BackgroundColor3=listening==id and colors.Accent or Color3.fromRGB(50,50,58)
         end
-        refs[key]=sync
-        sync()
+    end
+    local function setBinding(id,binding,quiet)
+        if id=="ToggleMenu" and not binding then binding=Enum.KeyCode.RightShift end
+        if binding then
+            for other in pairs(bindButtons) do
+                if other~=id and CONFIG.Keybinds[other]==binding then
+                    if not quiet then tell("Key already assigned to "..other..".") end
+                    return false
+                end
+            end
+        end
+        CONFIG.Keybinds[id]=binding
+        return true
+    end
+    local function createBind(parent,id,kind,default,callback)
+        bindingKinds[id]=kind
+        bindDefaults[id]=default or false
+        if CONFIG.Keybinds[id]==nil and default then CONFIG.Keybinds[id]=default end
+        if callback then bindCallbacks[id]=callback end
+        local b=button(parent,bindingLabel(CONFIG.Keybinds[id]))
+        b.Name="Keybind"
+        b.Size=UDim2.fromOffset(62,24)
+        b.Position=UDim2.new(1,-116,0.5,-12)
+        b.BackgroundColor3=Color3.fromRGB(50,50,58)
+        b.AutoButtonColor=false
+        b.TextSize=11
+        b.ZIndex=6
+        NewCorner(6,b)
+        bindButtons[id]=b
         connect(b.Activated,function()
             if not eligible() then return end
-            options[key]=not options[key]
-            if callback then callback(options[key]) end
-            sync()
+            listening=listening==id and nil or id
+            syncBindings()
         end)
+        return b
+    end
+    local function matchesInput(input,binding)
+        if typeof(binding)~="EnumItem" then return false end
+        if binding.EnumType==Enum.KeyCode then return input.KeyCode==binding end
+        return binding.EnumType==Enum.UserInputType and input.UserInputType==binding
+    end
+    local function isDown(binding)
+        if typeof(binding)~="EnumItem" then return false end
+        if binding.EnumType==Enum.KeyCode then return UserInputService:IsKeyDown(binding) end
+        if binding.EnumType==Enum.UserInputType then return UserInputService:IsMouseButtonPressed(binding) end
+        return false
+    end
+    UI.DispatchKeybind=function(input,processed)
+        if not eligible() then return false end
+        if listening then
+            if not State.MenuOpen then listening=nil;syncBindings();return true end
+            local id=listening
+            if input.KeyCode==Enum.KeyCode.Escape then listening=nil;syncBindings();return true end
+            if input.KeyCode==Enum.KeyCode.Backspace or input.KeyCode==Enum.KeyCode.Delete then
+                local fallback=id=="ToggleMenu" and Enum.KeyCode.RightShift or nil
+                setBinding(id,fallback)
+                listening=nil;syncBindings();return true
+            end
+            local binding
+            if input.UserInputType==Enum.UserInputType.Keyboard and input.KeyCode~=Enum.KeyCode.Unknown then
+                binding=input.KeyCode
+            elseif bindingKinds[id]=="hold" and (input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.MouseButton2 or input.UserInputType==Enum.UserInputType.MouseButton3) then
+                binding=input.UserInputType
+            end
+            if binding then setBinding(id,binding);listening=nil;syncBindings() end
+            return true
+        end
+        if processed or UserInputService:GetFocusedTextBox() then return false end
+        for id,callback in pairs(bindCallbacks) do
+            if matchesInput(input,CONFIG.Keybinds[id]) then
+                local ok=pcall(callback)
+                if not ok then tell("Keybind action failed: "..id) end
+                return true
+            end
+        end
+        return false
+    end
+    local function trackRow(page,row,text)
+        table.insert(featureRows,{page=page,row=row,text=text})
+    end
+    local function toggle(page,key,text,callback)
+        local row=card(page,46)
+        row.BackgroundTransparency=0.08
+        local l=label(row,text,13)
+        l.Position=UDim2.fromOffset(12,0)
+        l.Size=UDim2.new(1,-128,1,0)
+        l.TextTruncate=Enum.TextTruncate.AtEnd
+        local switchBG=Instance.new("Frame")
+        switchBG.Size=UDim2.fromOffset(30,16)
+        switchBG.Position=UDim2.new(1,-44,0.5,-8)
+        switchBG.BorderSizePixel=0
+        switchBG.Parent=row
+        NewCorner(5,switchBG)
+        local stroke=NewStroke(switchBG,colors.Stroke,1,0)
+        local knob=Instance.new("Frame")
+        knob.AnchorPoint=Vector2.new(0.5,0.5)
+        knob.Size=UDim2.fromOffset(10,10)
+        knob.BackgroundColor3=Color3.new(1,1,1)
+        knob.BorderSizePixel=0
+        knob.Parent=switchBG
+        NewCorner(99,knob)
+        local function sync()
+            local value=options[key]==true
+            Tween(switchBG,TI_FAST,{BackgroundColor3=value and colors.Accent or Color3.fromRGB(16,16,18)})
+            stroke.Color=value and colors.Accent or colors.Stroke
+            Tween(knob,TI_FAST,{Position=UDim2.new(value and 1 or 0,value and -8 or 8,0.5,0)})
+        end
+        refs[key]=sync
+        local function flip()
+            if not eligible() then return end
+            options[key]=not options[key]
+            if callback then
+                local ok=pcall(callback,options[key])
+                if not ok then options[key]=false;tell(text.." could not be enabled.") end
+            end
+            sync()
+            if key~="Notifications" then tell(text..(options[key] and " / Toggled On" or " / Toggled Off")) end
+        end
+        local hit=Instance.new("TextButton")
+        hit.BackgroundTransparency=1;hit.BorderSizePixel=0;hit.Text=""
+        hit.Size=UDim2.fromScale(1,1);hit.AutoButtonColor=false;hit.ZIndex=2;hit.Parent=row
+        connect(hit.Activated,flip)
+        createBind(row,key,"toggle",nil,flip)
+        connect(row.MouseEnter,function() Tween(row,TI_FAST,{BackgroundTransparency=0}) end)
+        connect(row.MouseLeave,function() Tween(row,TI_FAST,{BackgroundTransparency=0.08}) end)
+        sync();trackRow(page,row,text)
     end
     local function slider(page,key,text,lo,hi,step)
         limits[key]={lo,hi,step}
-        local row=card(page,53)
+        local row=card(page,54)
+        row.BackgroundTransparency=0.08
         local l=label(row,text,13)
-        l.Size=UDim2.new(1,-90,0,24)
-        l.Position=UDim2.fromOffset(12,1)
-        local val=label(row,"",12)
-        val.TextColor3=colors.AccentHover
+        l.Font=Enum.Font.Gotham
+        l.Size=UDim2.new(1,-70,0,20);l.Position=UDim2.fromOffset(12,4)
+        l.TextTruncate=Enum.TextTruncate.AtEnd
+        local val=label(row,"",13)
+        val.Font=Enum.Font.GothamBold;val.TextColor3=colors.Accent
         val.TextXAlignment=Enum.TextXAlignment.Right
-        val.Size=UDim2.fromOffset(65,24)
-        val.Position=UDim2.new(1,-77,0,1)
-        local bar=Instance.new("TextButton")
-        bar.Text=""
-        bar.AutoButtonColor=false
-        bar.Size=UDim2.new(1,-24,0,10)
-        bar.Position=UDim2.fromOffset(12,33)
-        bar.BackgroundColor3=colors.SwitchOff
-        bar.BorderSizePixel=0
-        bar.Parent=row
-        NewCorner(6,bar)
+        val.Size=UDim2.fromOffset(60,20);val.Position=UDim2.new(1,-70,0,4)
+        local track=Instance.new("Frame")
+        track.Active=true;track.Size=UDim2.new(1,-28,0,6);track.Position=UDim2.new(0,14,1,-18)
+        track.BackgroundColor3=Color3.fromRGB(55,55,63);track.BorderSizePixel=0;track.Parent=row
+        NewCorner(3,track)
         local fill=Instance.new("Frame")
-        fill.BackgroundColor3=colors.Accent
-        fill.BorderSizePixel=0
-        fill.Parent=bar
-        NewCorner(6,fill)
+        fill.BackgroundColor3=colors.Accent;fill.BorderSizePixel=0;fill.Parent=track;NewCorner(3,fill)
+        local knob=Instance.new("Frame")
+        knob.AnchorPoint=Vector2.new(0.5,0.5);knob.Size=UDim2.fromOffset(14,14)
+        knob.BackgroundColor3=Color3.new(1,1,1);knob.BorderSizePixel=0;knob.ZIndex=3;knob.Parent=track
+        NewCorner(7,knob)
         local function sync()
-            fill.Size=UDim2.fromScale(math.clamp((options[key]-lo)/(hi-lo),0,1),1)
+            local alpha=math.clamp((options[key]-lo)/(hi-lo),0,1)
+            fill.Size=UDim2.fromScale(alpha,1)
+            knob.Position=UDim2.fromScale(alpha,0.5)
             val.Text=string.format(step>=1 and "%.0f" or "%.2f",options[key])
         end
         refs[key]=sync
-        sync()
-        local dragging=false
+        local dragging, touch
         local function move(x)
-            if bar.AbsoluteSize.X<=0 then return end
-            local raw=lo+(hi-lo)*math.clamp((x-bar.AbsolutePosition.X)/bar.AbsoluteSize.X,0,1)
+            if not eligible() or track.AbsoluteSize.X<=0 then return end
+            local raw=lo+(hi-lo)*math.clamp((x-track.AbsolutePosition.X)/track.AbsoluteSize.X,0,1)
             options[key]=math.clamp(lo+math.floor((raw-lo)/step+0.5)*step,lo,hi)
             sync()
         end
-        connect(bar.InputBegan,function(input)
+        connect(track.InputBegan,function(input)
             if not eligible() then return end
-            if input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=true;move(input.Position.X) end
+            if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+                dragging=true;touch=input.UserInputType==Enum.UserInputType.Touch and input or nil;move(input.Position.X)
+            end
         end)
         connect(UserInputService.InputChanged,function(input)
-            if dragging and input.UserInputType==Enum.UserInputType.MouseMovement then move(input.Position.X) end
+            if dragging and (input==touch or (not touch and input.UserInputType==Enum.UserInputType.MouseMovement)) then move(input.Position.X) end
         end)
         connect(UserInputService.InputEnded,function(input)
-            if input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=false end
+            if input==touch or input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=false;touch=nil end
         end)
+        sync();trackRow(page,row,text)
     end
-    local function action(page,text,callback)
-        order+=1
-        local b=button(pages[page],text)
-        b.Size=UDim2.new(1,0,0,37)
-        b.LayoutOrder=order
-        connect(b.Activated,function()
+    local function action(page,text,callback,id,default)
+        local row=card(page,42)
+        local b=button(row,text)
+        b.Size=UDim2.new(1,id and -80 or 0,1,0)
+        b.TextXAlignment=Enum.TextXAlignment.Left
+        local padding=Instance.new("UIPadding")
+        padding.PaddingLeft=UDim.new(0,12);padding.Parent=b
+        b.BackgroundTransparency=1
+        local function invoke()
             if eligible() then
                 local ok=pcall(callback)
                 if not ok then tell("Action failed in this environment.") end
             end
-        end)
+        end
+        connect(b.Activated,invoke)
+        if id then local bind=createBind(row,id,"action",default,invoke);bind.Position=UDim2.new(1,-74,0.5,-12) end
+        trackRow(page,row,text)
+    end
+    local function bindRow(page,text,id,kind,default)
+        local row=card(page,42)
+        local l=label(row,text,13)
+        l.Position=UDim2.fromOffset(12,0);l.Size=UDim2.new(1,-90,1,0)
+        local b=createBind(row,id,kind,default)
+        b.Position=UDim2.new(1,-74,0.5,-12)
+        trackRow(page,row,text)
     end
     local function refresh()
         for _,fn in pairs(refs) do fn() end
+        syncBindings()
     end
 
     -- ESP: resolve folders defensively; use cached model/bone references.
@@ -1497,8 +1734,9 @@ do
         crossH.Size=UDim2.fromOffset(options.CrosshairSize*2,2)
         crossV.Size=UDim2.fromOffset(2,options.CrosshairSize*2)
         cross.Visible=options.Crosshair
-        if State.MenuOpen or free or UserInputService:GetFocusedTextBox() then locked=nil;triggerTarget=nil;return end
-        local aiming=options.AimAlwaysOn or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+        if State.MenuOpen or free or listening or UserInputService:GetFocusedTextBox() then locked=nil;triggerTarget=nil;return end
+        local aiming=options.AimAlwaysOn or isDown(CONFIG.Keybinds.AimActivation)
+        local triggering=isDown(CONFIG.Keybinds.TriggerActivation)
         local now=os.clock()
         if options.AimAssist and aiming then
             if now>=nextAimScan then
@@ -1515,7 +1753,7 @@ do
                 end
             end
         else locked=nil;nextAimScan=0 end
-        if options.Triggerbot and aiming and type(mouse1click)=="function" then
+        if options.Triggerbot and triggering and type(mouse1click)=="function" then
             if now<nextTriggerScan then return end
             nextTriggerScan=now+1/30
             local p=findTarget(cam,options.TriggerFOV,nil)
@@ -1624,9 +1862,6 @@ do
             if hum and hum.Health>0 and not hum.SeatPart then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
         end
     end)
-    connect(UserInputService.InputBegan,function(input,processed)
-        if eligible() and not processed and not UserInputService:GetFocusedTextBox() and input.KeyCode==Enum.KeyCode.RightControl and free then teleport() end
-    end)
     local function restoreFOV()
         if oldFOV then
             if oldFOV.cam.Parent then oldFOV.cam.FieldOfView=oldFOV.value end
@@ -1637,6 +1872,8 @@ do
         options.Freecam=false
         stopFreecam();restoreMovement();restoreFOV();lightingTick(false);clearESP()
         aimCircle.Visible=false;cross.Visible=false;locked=nil;triggerTarget=nil
+        listening=nil;syncBindings()
+        if toast then toast.Visible=false end
         if unloaded then overlay:Destroy() end
     end
 
@@ -1665,7 +1902,8 @@ do
     slider("Visuals","ObjectDistance","World ESP distance",50,5000,50)
 
     section("Combat","AIM ASSIST")
-    toggle("Combat","AimAssist","Aim Assist (hold RMB)")
+    toggle("Combat","AimAssist","Aim Assist")
+    bindRow("Combat","Aim activation key","AimActivation","hold",Enum.UserInputType.MouseButton2)
     toggle("Combat","AimAlwaysOn","Always on")
     toggle("Combat","AimSnap","Instant snap")
     toggle("Combat","AimLock","Target lock")
@@ -1680,6 +1918,7 @@ do
     toggle("Combat","FOVCircle","FOV circle")
     section("Combat","TRIGGER / RETICLE")
     toggle("Combat","Triggerbot","Triggerbot (requires input API)")
+    bindRow("Combat","Trigger activation key","TriggerActivation","hold",Enum.KeyCode.LeftAlt)
     slider("Combat","TriggerFOV","Trigger radius (pixels)",2,40,1)
     slider("Combat","TriggerDelay","Trigger delay (s)",0,0.5,0.01)
     slider("Combat","TriggerCooldown","Trigger cooldown (s)",0.05,1,0.05)
@@ -1690,7 +1929,7 @@ do
     toggle("Camera","Freecam","Freecam",function(v) if v then startFreecam() else stopFreecam() end end)
     slider("Camera","FreecamSpeed","Freecam speed",10,300,5)
     slider("Camera","FreecamSensitivity","Freecam sensitivity",0.05,1,0.01)
-    action("Camera","Teleport to Freecam / Right Ctrl",teleport)
+    action("Camera","Teleport to Freecam",teleport,"FreecamTeleport",Enum.KeyCode.RightControl)
     toggle("Camera","CustomFOV","Override camera FOV")
     slider("Camera","CameraFOV","Camera FOV",30,120,1)
 
@@ -1730,6 +1969,8 @@ do
     local function snapshot()
         local data=table.clone(options)
         data.Freecam=false
+        data.Keybinds={}
+        for id in pairs(bindButtons) do data.Keybinds[id]=typeof(CONFIG.Keybinds[id])=="EnumItem" and CONFIG.Keybinds[id].Name or "Unbound" end
         return HttpService:JSONEncode(data)
     end
     local function applyConfig(raw)
@@ -1745,6 +1986,27 @@ do
                     options[k]=math.clamp(range[1]+math.floor((v-range[1])/range[3]+0.5)*range[3],range[1],range[2])
                 elseif type(v)=="boolean" then options[k]=v end
             end
+        end
+        if type(data.Keybinds)=="table" then
+            local desired={}
+            for id in pairs(bindButtons) do
+                local raw=data.Keybinds[id]
+                if raw==nil then desired[id]=CONFIG.Keybinds[id] or false
+                elseif raw=="Unbound" then desired[id]=false
+                elseif type(raw)=="string" then
+                    local valid,binding=pcall(function() return Enum.KeyCode[raw] end)
+                    if not valid or not binding then
+                        if bindingKinds[id]=="hold" then
+                            valid,binding=pcall(function() return Enum.UserInputType[raw] end)
+                            if valid and binding~=Enum.UserInputType.MouseButton1 and binding~=Enum.UserInputType.MouseButton2 and binding~=Enum.UserInputType.MouseButton3 then binding=nil end
+                        else binding=nil end
+                    end
+                    if valid and binding and binding~=Enum.KeyCode.Unknown then desired[id]=binding else desired[id]=CONFIG.Keybinds[id] or false end
+                end
+            end
+            for id in pairs(bindButtons) do CONFIG.Keybinds[id]=nil end
+            CONFIG.Keybinds.ToggleMenu=desired.ToggleMenu or Enum.KeyCode.RightShift
+            for id,binding in pairs(desired) do if id~="ToggleMenu" and binding then setBinding(id,binding,true) end end
         end
         refresh();nextScan=0
         tell("Configuration loaded.")
@@ -1778,21 +2040,97 @@ do
     action("Config","Reset all features",function()
         UI.StopFeatures()
         for k,v in pairs(defaults) do options[k]=v end
+        for id in pairs(bindButtons) do CONFIG.Keybinds[id]=bindDefaults[id] or nil end
+        listening=nil
         refresh();tell("Defaults restored.")
     end)
     section("Settings","PERFORMANCE")
     toggle("Settings","LowPerformance","Low performance mode")
     slider("Settings","ESPHz","Visual refresh rate",10,60,5)
     section("Settings","INTERFACE")
+    bindRow("Settings","Toggle menu key","ToggleMenu","menu",Enum.KeyCode.RightShift)
+    toggle("Settings","Notifications","Notifications")
+    action("Settings","Reset keybinds",function()
+        for id in pairs(bindButtons) do CONFIG.Keybinds[id]=bindDefaults[id] or nil end
+        listening=nil;syncBindings();tell("Default keybinds restored.")
+    end)
     slider("Settings","UIScale","Menu scale",0.6,1,0.05)
     slider("Settings","MaxObjects","Maximum tracked objects",25,250,25)
     action("Settings","Center menu",function() UI.MainFrame.Position=UDim2.fromScale(0.5,0.5) end)
     action("Settings","Disable all features",function()
         UI.StopFeatures()
-        for k,v in pairs(options) do if type(v)=="boolean" then options[k]=false end end
+        for k,v in pairs(options) do if type(v)=="boolean" and k~="Notifications" then options[k]=false end end
         refresh();tell("All features disabled.")
     end)
     action("Settings","Uninject / unload",unload)
+    -- Same two-column card layout as BravoHack, without moving section headers.
+    for name,page in pairs(pages) do
+        local children={}
+        for _,child in ipairs(page:GetChildren()) do if child:IsA("GuiObject") then table.insert(children,child) end end
+        table.sort(children,function(a,b) return a.LayoutOrder<b.LayoutOrder end)
+        local pending,serial=nil,0
+        for _,child in ipairs(children) do
+            if child.Name=="SectionHeader" or name=="Config" or child.Size.Y.Offset>80 then
+                pending=nil;serial+=1;child.LayoutOrder=serial
+            else
+                if not pending then
+                    serial+=1
+                    local pair=Instance.new("Frame")
+                    pair.Name="SettingPair";pair.BackgroundTransparency=1;pair.BorderSizePixel=0
+                    pair.Size=UDim2.new(1,0,0,child.Size.Y.Offset);pair.LayoutOrder=serial;pair.Parent=page
+                    child.Size=UDim2.new(0.5,-4,0,child.Size.Y.Offset);child.Position=UDim2.fromOffset(0,0);child.Parent=pair
+                    pending=pair
+                else
+                    local h=math.max(pending.Size.Y.Offset,child.Size.Y.Offset)
+                    pending.Size=UDim2.new(1,0,0,h)
+                    child.Size=UDim2.new(0.5,-4,0,child.Size.Y.Offset);child.Position=UDim2.new(0.5,4,0,0);child.Parent=pending
+                    pending=nil
+                end
+            end
+        end
+    end
+    -- Search all feature names; clicking a result opens its tab and scrolls to the card.
+    search=Instance.new("TextBox")
+    search.AnchorPoint=Vector2.new(1,0);search.Position=UDim2.new(1,-20,0,14)
+    search.Size=UDim2.new(0.40,0,0,35)
+    search.BackgroundColor3=colors.Panel;search.BorderSizePixel=0
+    search.TextColor3=colors.Text;search.PlaceholderColor3=colors.SubText
+    search.Font=Enum.Font.Gotham;search.TextSize=12
+    search.Text="";search.PlaceholderText="Search all features...";search.ClearTextOnFocus=false
+    search.Parent=UI.ContentArea;NewCorner(8,search);NewStroke(search,colors.Stroke,1,0.1)
+    title.Size=UDim2.new(0.55,-20,0,30)
+    statusText.Size=UDim2.new(0.55,-20,0,20);statusText.TextTruncate=Enum.TextTruncate.AtEnd
+    searchResults=Instance.new("ScrollingFrame")
+    searchResults.Size=UDim2.new(1,-40,1,-82);searchResults.Position=UDim2.fromOffset(20,72)
+    searchResults.BackgroundTransparency=1;searchResults.BorderSizePixel=0
+    searchResults.ScrollBarThickness=3;searchResults.ScrollBarImageColor3=colors.Accent
+    searchResults.CanvasSize=UDim2.new();searchResults.AutomaticCanvasSize=Enum.AutomaticSize.Y
+    searchResults.Visible=false;searchResults.Parent=UI.ContentArea
+    local resultsLayout=Instance.new("UIListLayout");resultsLayout.Padding=UDim.new(0,7);resultsLayout.Parent=searchResults
+    connect(search:GetPropertyChangedSignal("Text"),function()
+        local query=search.Text:lower():match("^%s*(.-)%s*$")
+        for _,child in ipairs(searchResults:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
+        searchResults.Visible=query~=""
+        for name,page in pairs(pages) do page.Visible=query=="" and name==activeTab end
+        if query=="" then return end
+        for _,entry in ipairs(featureRows) do
+            if (entry.page.." "..entry.text):lower():find(query,1,true) then
+                local b=button(searchResults,entry.page.."  /  "..entry.text)
+                b.Size=UDim2.new(1,-8,0,38)
+                b.Activated:Connect(function()
+                    switch(entry.page)
+                    task.defer(function()
+                        if unloaded then return end
+                        local page=pages[entry.page]
+                        local row=entry.row.Parent==page and entry.row or entry.row.Parent
+                        if row and row.Parent==page then
+                            page.CanvasPosition=Vector2.new(0,math.max(0,row.AbsolutePosition.Y-page.AbsolutePosition.Y+page.CanvasPosition.Y-8))
+                        end
+                    end)
+                end)
+            end
+        end
+    end)
     switch("Visuals")
 
     local lastMaintenance=0
