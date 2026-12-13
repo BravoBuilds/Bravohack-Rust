@@ -860,6 +860,11 @@ do
         PlayerESP=false, SkeletonESP=false, Chams=false, Sleepers=false,
         Lootbags=false, Crops=false, Vehicles=false, Ores=false, Airdrops=false,
         Names=true, Distance=true, Health=true, Boxes=false, SkeletonGlow=true, SkeletonVisibility=false,
+        PlayerFilter="All players", PlayerVisibility="All", PlayerNameStyle="Display name", BoxStyle="Outline",
+        Tracers=false, TracerOrigin="Bottom", Healthbar=false, EquippedTool=false, TeamName=false, TeamColors=false,
+        LabelBackground=false, PlayerTextSize=13, BoxThickness=1, PlayerColor="Mint",
+        ChamsMode="Through walls", WorldNames=true, WorldDistance=true,
+        SleeperFilter="All", LootFilter="All", CropFilter="All", VehicleFilter="All", OreFilter="All", AirdropFilter="All",
         SkeletonThickness=2, SkeletonJoints=true, ChamsOpacity=35, ESPDistance=1000, ObjectDistance=600, ESPHz=30, MaxObjects=150,
         AimAssist=false, AimAlwaysOn=true, AimUseCustomKey=false, AimSnap=true, AimLock=true, AimTeamCheck=true, AimWallCheck=true,
         AimPrediction=false, AimPredictionAmount=0.1, AimFOV=180, AimDistance=1000, AimSmooth=0.25, AimHead=true,
@@ -872,7 +877,7 @@ do
         LowPerformance=false, UIScale=1, Notifications=true,
     }
     local options = table.clone(defaults)
-    local refs, limits = {}, {}
+    local refs, limits, choiceValidators = {}, {}, {}
     local bindButtons, bindCallbacks, bindDefaults, bindingKinds = {}, {}, {}, {}
     local listening
     local featureRows={}
@@ -1329,21 +1334,162 @@ do
         b.Position=UDim2.new(1,-74,0.5,-12)
         trackRow(page,row,text)
     end
+    -- Dropdowns expand inline and scroll when there are many choices.
+    local openDropdown
+    local function dropdown(page,key,text,provider,dynamic,callback)
+        local row=card(page,46)
+        row.Name="DropdownCard"
+        local titleLabel=label(row,text,13)
+        titleLabel.Position=UDim2.fromOffset(12,0)
+        titleLabel.Size=UDim2.new(0.43,-12,0,46)
+        titleLabel.TextTruncate=Enum.TextTruncate.AtEnd
+        local choose=button(row,"")
+        choose.Size=UDim2.new(0.55,-12,0,30)
+        choose.Position=UDim2.new(0.45,0,0,8)
+        choose.TextXAlignment=Enum.TextXAlignment.Left
+        choose.TextTruncate=Enum.TextTruncate.AtEnd
+        local padding=Instance.new("UIPadding")
+        padding.PaddingLeft=UDim.new(0,9);padding.PaddingRight=UDim.new(0,9);padding.Parent=choose
+        local list=Instance.new("ScrollingFrame")
+        list.Size=UDim2.new(1,-24,0,0);list.Position=UDim2.fromOffset(12,48)
+        list.BackgroundColor3=colors.Background;list.BorderSizePixel=0
+        list.CanvasSize=UDim2.new();list.AutomaticCanvasSize=Enum.AutomaticSize.Y
+        list.ScrollBarThickness=3;list.ScrollBarImageColor3=colors.Accent
+        list.Visible=false;list.Parent=row
+        NewCorner(6,list)
+        local layout=Instance.new("UIListLayout")
+        layout.Padding=UDim.new(0,3);layout.SortOrder=Enum.SortOrder.LayoutOrder;layout.Parent=list
+        local expanded=false
+        local function sync()
+            choose.Text=tostring(options[key])..(expanded and "  -" or "  +")
+        end
+        local function close()
+            expanded=false;list.Visible=false;row.Size=UDim2.new(1,0,0,46)
+            if openDropdown==close then openDropdown=nil end
+            sync()
+        end
+        local function show()
+            if openDropdown then openDropdown() end
+            local ok,values=pcall(provider)
+            if not ok or type(values)~="table" then tell("Could not load filter choices.");return end
+            for _,child in ipairs(list:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
+            expanded=true;openDropdown=close
+            local hasCurrent=false
+            for _,value in ipairs(values) do if value==options[key] then hasCurrent=true;break end end
+            if dynamic and not hasCurrent then table.insert(values,2,options[key]) end
+            for i,value in ipairs(values) do
+                local option=button(list,value)
+                option.LayoutOrder=i
+                option.Size=UDim2.new(1,-5,0,29)
+                option.TextTruncate=Enum.TextTruncate.AtEnd
+                option.BackgroundColor3=value==options[key] and colors.Accent or colors.Panel
+                option.Activated:Connect(function()
+                    if not eligible() then return end
+                    options[key]=value
+                    close()
+                    if callback then callback() end
+                end)
+            end
+            local h=math.min(192,#values*32)
+            list.Size=UDim2.new(1,-24,0,h)
+            list.CanvasPosition=Vector2.zero
+            list.Visible=true
+            row.Size=UDim2.new(1,0,0,56+h)
+            sync()
+        end
+        choiceValidators[key]=function(value)
+            if type(value)~="string" or #value==0 or #value>160 or value:find("%c") then return false end
+            if dynamic then return true end
+            return table.find(provider(),value)~=nil
+        end
+        refs[key]=sync
+        connect(choose.Activated,function()
+            if not eligible() then return end
+            if expanded then close() else show() end
+        end)
+        sync();trackRow(page,row,text)
+    end
     local function refresh()
+        if openDropdown then openDropdown() end
         for _,fn in pairs(refs) do fn() end
         syncBindings()
     end
 
     -- ESP: resolve folders defensively; use cached model/bone references.
     local groups={
-        {key="Sleepers",folders={"Sleepers"},name="Sleeper",color=Color3.fromRGB(214,157,255),person=true},
-        {key="Lootbags",folders={"DroppedItems"},name="Loot",color=Color3.fromRGB(255,201,101)},
-        {key="Crops",folders={"WildCrops"},name="Crop",color=Color3.fromRGB(113,225,137)},
-        {key="Vehicles",folders={"Vehicles","Boats","Minicopters"},name="Vehicle",color=Color3.fromRGB(102,194,255)},
-        {key="Ores",folders={"Rocks"},name="Ore",color=Color3.fromRGB(222,181,125)},
-        {key="Airdrops",folders={"Airdrops"},name="Airdrop",color=Color3.fromRGB(255,133,145)},
+        {key="Sleepers",filter="SleeperFilter",folders={"Sleepers"},name="Sleeper",color=Color3.fromRGB(214,157,255),person=true},
+        {key="Lootbags",filter="LootFilter",folders={"DroppedItems"},name="Loot",color=Color3.fromRGB(255,201,101)},
+        {key="Crops",filter="CropFilter",folders={"WildCrops"},name="Crop",color=Color3.fromRGB(113,225,137)},
+        {key="Vehicles",filter="VehicleFilter",folders={"Vehicles","Boats","Minicopters"},name="Vehicle",color=Color3.fromRGB(102,194,255)},
+        {key="Ores",filter="OreFilter",folders={"Rocks"},name="Ore",color=Color3.fromRGB(222,181,125)},
+        {key="Airdrops",filter="AirdropFilter",folders={"Airdrops"},name="Airdrop",color=Color3.fromRGB(255,133,145)},
     }
     local playerColor=Color3.fromRGB(111,224,208)
+    local playerPalette={Mint=playerColor,Purple=colors.AccentHover,White=colors.Text,Red=Color3.fromRGB(245,124,145),Blue=Color3.fromRGB(102,194,255),Yellow=Color3.fromRGB(255,201,101)}
+    local function displayColor(c)
+        if c.plr then
+            if options.TeamColors and c.plr.Team then return c.plr.TeamColor.Color end
+            return playerPalette[options.PlayerColor] or playerColor
+        end
+        return c.color
+    end
+    local function playerAllowed(plr)
+        local teammate=LocalPlayer.Team~=nil and not LocalPlayer.Neutral and not plr.Neutral and plr.Team==LocalPlayer.Team
+        if options.PlayerFilter=="Teammates" then return teammate end
+        if options.PlayerFilter=="Enemies / others" then return not teammate end
+        return true
+    end
+    local function findFolder(name)
+        local folder=Workspace:FindFirstChild(name)
+        if folder then return folder end
+        for _,child in ipairs(Workspace:GetChildren()) do
+            if child.Name:lower()==name:lower() then return child end
+        end
+    end
+    local function visitGroup(group,callback)
+        local function walk(container,folderName,depth)
+            for _,obj in ipairs(container:GetChildren()) do
+                if obj:IsA("Folder") and depth<3 then walk(obj,folderName,depth+1)
+                elseif obj:IsA("Model") or obj:IsA("BasePart") then callback(obj,folderName) end
+            end
+        end
+        for _,name in ipairs(group.folders) do
+            local folder=findFolder(name)
+            if folder then walk(folder,name,0) end
+        end
+    end
+    -- Exact names are discovered at runtime; no assumed resource taxonomy.
+    local function objectType(obj)
+        for _,attribute in ipairs({"ItemType","OreType","CropType","VehicleType","Type","ItemName"}) do
+            local value=obj:GetAttribute(attribute)
+            if type(value)=="string" and #value>0 and #value<=140 and not value:find("%c") then return value end
+        end
+        return obj.Name
+    end
+    local function objectAllowed(group,obj,folderName)
+        local filter=options[group.filter]
+        return filter=="All" or filter=="Folder: "..folderName or filter=="Type: "..objectType(obj)
+    end
+    local function groupChoices(group)
+        local values,seen={"All"},{All=true}
+        local function add(value)
+            if #value<=160 and not value:find("%c") and not seen[value] and #values<250 then
+                seen[value]=true;table.insert(values,value)
+            end
+        end
+        if #group.folders>1 then for _,name in ipairs(group.folders) do add("Folder: "..name) end end
+        local types={}
+        visitGroup(group,function(obj)
+            local value="Type: "..objectType(obj)
+            if #value<=160 and not value:find("%c") and not seen[value] then
+                seen[value]=true
+                if #types<240 then table.insert(types,value) end
+            end
+        end)
+        table.sort(types,function(a,b) return a:lower()<b:lower() end)
+        for _,value in ipairs(types) do table.insert(values,value) end
+        return values
+    end
     local function rootPart(obj)
         if not obj or not obj.Parent then return nil end
         if obj:IsA("BasePart") then return obj end
@@ -1412,6 +1558,20 @@ do
         if candidate.person then
             e.box=own(frame(overlay,"Box",4))
             e.boxStroke=NewStroke(e.box,candidate.color,1,0.05)
+            e.corners={}
+            for i=1,8 do
+                local corner=frame(overlay,"BoxCorner",5)
+                corner.BackgroundTransparency=0
+                table.insert(e.objects,corner);table.insert(e.corners,corner)
+            end
+            e.healthTrack=own(frame(overlay,"Healthbar",5))
+            e.healthTrack.BackgroundColor3=Color3.fromRGB(12,12,16)
+            e.healthTrack.BackgroundTransparency=0.15
+            e.healthFill=Instance.new("Frame")
+            e.healthFill.AnchorPoint=Vector2.new(0,1);e.healthFill.Position=UDim2.fromScale(0,1)
+            e.healthFill.BorderSizePixel=0;e.healthFill.Parent=e.healthTrack
+            e.tracer=own(frame(overlay,"Tracer",3))
+            e.tracer.BackgroundTransparency=0.15
             e.highlight=own(Instance.new("Highlight"))
             e.highlight.Adornee=obj
             e.highlight.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
@@ -1476,30 +1636,19 @@ do
         end
         if options.PlayerESP or options.SkeletonESP or options.Chams then
             for _,plr in ipairs(Players:GetPlayers()) do
-                if plr~=LocalPlayer and plr.Character then add(plr.Character,true,plr.DisplayName,playerColor,options.ESPDistance,plr) end
+                if plr~=LocalPlayer and plr.Character and playerAllowed(plr) then
+                    local hum=plr.Character:FindFirstChildOfClass("Humanoid")
+                    if not hum or hum.Health>0 then add(plr.Character,true,plr.DisplayName,playerColor,options.ESPDistance,plr) end
+                end
             end
         end
         for _,group in ipairs(groups) do
             if options[group.key] then
-                for _,folderName in ipairs(group.folders) do
-                    local folder=Workspace:FindFirstChild(folderName)
-                    if not folder then
-                        for _,child in ipairs(Workspace:GetChildren()) do
-                            if child.Name:lower()==folderName:lower() then folder=child;break end
-                        end
+                visitGroup(group,function(obj,folderName)
+                    if objectAllowed(group,obj,folderName) then
+                        add(obj,group.person==true,group.name.." / "..objectType(obj),group.color,group.person and options.ESPDistance or options.ObjectDistance,nil)
                     end
-                    if folder then
-                        local function walk(container,depth)
-                            for _,obj in ipairs(container:GetChildren()) do
-                                if obj:IsA("Folder") and depth<3 then walk(obj,depth+1)
-                                elseif obj:IsA("Model") or obj:IsA("BasePart") then
-                                    add(obj,group.person==true,group.name.." / "..obj.Name,group.color,group.person and options.ESPDistance or options.ObjectDistance,nil)
-                                end
-                            end
-                        end
-                        walk(folder,0)
-                    end
-                end
+                end)
             end
         end
         table.sort(candidates,function(a,b)
@@ -1523,30 +1672,75 @@ do
             else
                 local dist=(e.root.Position-cam.CFrame.Position).Magnitude
                 local inRange=dist<=c.limit
+                local color=displayColor(c)
+                local hum=c.person and obj:FindFirstChildOfClass("Humanoid")
+                if c.plr and (not playerAllowed(c.plr) or (hum and hum.Health<=0)) then inRange=false end
+                if c.person and inRange and (options.SkeletonVisibility or (c.plr and options.PlayerVisibility~="All")) and os.clock()>=(e.nextVisibility or 0) then
+                    e.nextVisibility=os.clock()+0.2
+                    e.visible=visibleTo(cam,e.root,obj)
+                end
+                if c.plr and options.PlayerVisibility~="All" then
+                    inRange=inRange and e.visible~=nil and (options.PlayerVisibility=="Visible only" and e.visible or options.PlayerVisibility=="Hidden only" and not e.visible)
+                end
                 local head=c.person and obj:FindFirstChild("Head",true)
                 local point=(head and head:IsA("BasePart")) and head.Position+Vector3.new(0,0.8,0) or e.root.Position+Vector3.new(0,1,0)
                 local pos,on=cam:WorldToViewportPoint(point)
                 local show=inRange and on and pos.Z>0
                 local showLabel=not c.person or (c.plr and options.PlayerESP) or (not c.plr and options.Sleepers)
-                e.text.Visible=show and showLabel and (options.Names or options.Distance or (c.person and options.Health))
-                if e.text.Visible then
+                e.text.Visible=false
+                if show and showLabel then
                     local parts={}
-                    if options.Names then table.insert(parts,c.name) end
-                    if options.Distance then table.insert(parts,string.format("%.0f studs",dist)) end
-                    if c.person and options.Health then
-                        local h=obj:FindFirstChildOfClass("Humanoid")
-                        if h then table.insert(parts,string.format("%.0f HP",h.Health)) end
+                    if (c.person and options.Names) or (not c.person and options.WorldNames) then
+                        local name=c.name
+                        if c.plr then
+                            if options.PlayerNameStyle=="Username" then name=c.plr.Name
+                            elseif options.PlayerNameStyle=="Both" then name=c.plr.DisplayName.." (@"..c.plr.Name..")" end
+                        end
+                        table.insert(parts,name)
+                    end
+                    if (c.person and options.Distance) or (not c.person and options.WorldDistance) then table.insert(parts,string.format("%.0f studs",dist)) end
+                    if c.person and options.Health and hum then table.insert(parts,string.format("%.0f HP",hum.Health)) end
+                    if c.plr and options.TeamName and c.plr.Team then table.insert(parts,c.plr.Team.Name) end
+                    if c.person and options.EquippedTool then
+                        local tool=obj:FindFirstChildOfClass("Tool")
+                        if tool then table.insert(parts,tool.Name) end
                     end
                     e.text.Text=table.concat(parts,"  |  ")
-                    e.text.TextColor3=c.color
+                    e.text.TextColor3=color
                     e.text.Position=UDim2.fromOffset(pos.X,pos.Y)
-                    e.text.TextSize=math.clamp(13-dist/220,10,13)
+                    local fontSize=c.person and options.PlayerTextSize or 13
+                    e.text.TextSize=math.clamp(fontSize-dist/220,9,fontSize)
+                    e.text.Size=UDim2.fromOffset(300,math.max(22,e.text.TextSize+8))
+                    e.text.TextTruncate=Enum.TextTruncate.AtEnd
+                    e.text.BackgroundColor3=colors.Background
+                    e.text.BackgroundTransparency=c.person and options.LabelBackground and 0.35 or 1
+                    e.text.Visible=#parts>0
                 end
                 if c.person then
                     e.highlight.Enabled=inRange and options.Chams
-                    e.highlight.FillTransparency=1-options.ChamsOpacity/100
+                    e.highlight.FillColor=color
+                    e.highlight.DepthMode=options.ChamsMode=="Visible only" and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
+                    e.highlight.FillTransparency=options.ChamsMode=="Outline only" and 1 or 1-options.ChamsOpacity/100
                     e.box.Visible=false
-                    if inRange and options.Boxes and showLabel and obj:IsA("Model") then
+                    e.healthTrack.Visible=false
+                    e.tracer.Visible=false
+                    for _,corner in ipairs(e.corners) do corner.Visible=false end
+                    if inRange and showLabel and options.Tracers then
+                        local p,screen=cam:WorldToViewportPoint(e.root.Position)
+                        if screen and p.Z>0 then
+                            local originY=options.TracerOrigin=="Top" and 0 or options.TracerOrigin=="Center" and cam.ViewportSize.Y/2 or cam.ViewportSize.Y
+                            local originX=cam.ViewportSize.X/2
+                            local dx,dy=p.X-originX,p.Y-originY
+                            local length=math.sqrt(dx*dx+dy*dy)
+                            if length>1 then
+                                e.tracer.Position=UDim2.fromOffset(originX+dx/2,originY+dy/2)
+                                e.tracer.Size=UDim2.fromOffset(1,length)
+                                e.tracer.Rotation=math.deg(math.atan2(-dx,dy))
+                                e.tracer.BackgroundColor3=color;e.tracer.Visible=true
+                            end
+                        end
+                    end
+                    if inRange and (options.Boxes or options.Healthbar) and showLabel and obj:IsA("Model") then
                         local cf,size=obj:GetBoundingBox()
                         local minX,minY,maxX,maxY=math.huge,math.huge,-math.huge,-math.huge
                         local valid=true
@@ -1556,17 +1750,43 @@ do
                             minX=math.min(minX,v.X);minY=math.min(minY,v.Y);maxX=math.max(maxX,v.X);maxY=math.max(maxY,v.Y)
                         end end end
                         if valid and maxX>0 and maxY>0 and minX<cam.ViewportSize.X and minY<cam.ViewportSize.Y then
-                            e.box.Size=UDim2.fromOffset(maxX-minX,maxY-minY)
-                            e.box.Position=UDim2.fromOffset((minX+maxX)/2,(minY+maxY)/2)
-                            e.box.Visible=true
+                            local w,h=maxX-minX,maxY-minY
+                            local thickness=options.BoxThickness
+                            if options.Boxes and options.BoxStyle=="Corners" then
+                                local length=math.max(1,math.min(w,h)*0.25)
+                                local n=0
+                                for _,x in ipairs({minX,maxX}) do for _,y in ipairs({minY,maxY}) do
+                                    local sx=x==minX and 1 or -1
+                                    local sy=y==minY and 1 or -1
+                                    n+=1;local horizontal=e.corners[n]
+                                    horizontal.Position=UDim2.fromOffset(x+sx*length/2,y)
+                                    horizontal.Size=UDim2.fromOffset(length,thickness)
+                                    horizontal.BackgroundColor3=color;horizontal.Visible=true
+                                    n+=1;local vertical=e.corners[n]
+                                    vertical.Position=UDim2.fromOffset(x,y+sy*length/2)
+                                    vertical.Size=UDim2.fromOffset(thickness,length)
+                                    vertical.BackgroundColor3=color;vertical.Visible=true
+                                end end
+                            elseif options.Boxes then
+                                e.box.Size=UDim2.fromOffset(w,h)
+                                e.box.Position=UDim2.fromOffset((minX+maxX)/2,(minY+maxY)/2)
+                                e.boxStroke.Color=color;e.boxStroke.Thickness=thickness
+                                e.box.BackgroundColor3=color
+                                e.box.BackgroundTransparency=options.BoxStyle=="Filled" and 0.85 or 1
+                                e.box.Visible=true
+                            end
+                            if options.Healthbar and hum and hum.MaxHealth>0 then
+                                local fraction=math.clamp(hum.Health/hum.MaxHealth,0,1)
+                                e.healthTrack.Position=UDim2.fromOffset(minX-5,(minY+maxY)/2)
+                                e.healthTrack.Size=UDim2.fromOffset(4,h)
+                                e.healthFill.Size=UDim2.fromScale(1,fraction)
+                                e.healthFill.BackgroundColor3=Color3.fromRGB(245,100,100):Lerp(Color3.fromRGB(100,225,145),fraction)
+                                e.healthTrack.Visible=true
+                            end
                         end
                     end
                     if options.SkeletonESP and inRange then addSkeleton(e) end
-                    if options.SkeletonVisibility and inRange and os.clock()>=(e.nextVisibility or 0) then
-                        e.nextVisibility=os.clock()+0.2
-                        e.visible=visibleTo(cam,e.root,obj)
-                    end
-                    local color=options.SkeletonVisibility and (e.visible and playerColor or Color3.fromRGB(245,124,145)) or c.color
+                    local color=options.SkeletonVisibility and (e.visible and color or Color3.fromRGB(245,124,145)) or color
                     local scale=math.clamp(35/math.max(35,dist),0.06,1)
                     e.head.Visible=false
                     if options.SkeletonESP and inRange and head and head:IsA("BasePart") then
@@ -1885,7 +2105,22 @@ do
     toggle("Visuals","SkeletonESP","Skeleton ESP")
     toggle("Visuals","Chams","Chams ESP")
     toggle("Visuals","Sleepers","Sleeper ESP")
+    dropdown("Visuals","PlayerFilter","Player filter",function() return {"All players","Enemies / others","Teammates"} end,false,function() nextScan=0 end)
+    dropdown("Visuals","PlayerVisibility","Player visibility",function() return {"All","Visible only","Hidden only"} end,false)
+    dropdown("Visuals","PlayerNameStyle","Name display",function() return {"Display name","Username","Both"} end,false)
+    dropdown("Visuals","PlayerColor","Player ESP color",function() return {"Mint","Purple","White","Red","Blue","Yellow"} end,false)
+    toggle("Visuals","TeamColors","Use team colors")
     toggle("Visuals","Boxes","Box ESP")
+    dropdown("Visuals","BoxStyle","Box style",function() return {"Outline","Corners","Filled"} end,false)
+    slider("Visuals","BoxThickness","Box thickness",1,4,0.5)
+    toggle("Visuals","Healthbar","Health bar")
+    toggle("Visuals","Tracers","Tracers")
+    dropdown("Visuals","TracerOrigin","Tracer origin",function() return {"Bottom","Center","Top"} end,false)
+    toggle("Visuals","EquippedTool","Equipped tool name")
+    toggle("Visuals","TeamName","Team name")
+    toggle("Visuals","LabelBackground","Label background")
+    slider("Visuals","PlayerTextSize","Player text size",10,20,1)
+    dropdown("Visuals","ChamsMode","Chams style",function() return {"Through walls","Visible only","Outline only"} end,false)
     toggle("Visuals","Names","Names")
     toggle("Visuals","Distance","Distance labels")
     toggle("Visuals","Health","Health labels")
@@ -1902,6 +2137,12 @@ do
     toggle("Visuals","Ores","Ore / Rocks")
     toggle("Visuals","Airdrops","Airdrops")
     slider("Visuals","ObjectDistance","World ESP distance",50,5000,50)
+    toggle("Visuals","WorldNames","World object names")
+    toggle("Visuals","WorldDistance","World object distance")
+    section("Visuals","OBJECT TYPE FILTERS")
+    for _,group in ipairs(groups) do
+        dropdown("Visuals",group.filter,group.name.." filter",function() return groupChoices(group) end,true,function() nextScan=0 end)
+    end
 
     section("Combat","AIM ASSIST")
     toggle("Combat","AimAssist","Aim Assist")
@@ -1989,7 +2230,8 @@ do
                 if type(v)=="number" and limits[k] and v==v and math.abs(v)<math.huge then
                     local range=limits[k]
                     options[k]=math.clamp(range[1]+math.floor((v-range[1])/range[3]+0.5)*range[3],range[1],range[2])
-                elseif type(v)=="boolean" then options[k]=v end
+                elseif type(v)=="boolean" then options[k]=v
+                elseif type(v)=="string" and choiceValidators[k] and choiceValidators[k](v) then options[k]=v end
             end
         end
         if type(data.Keybinds)=="table" then
@@ -2075,7 +2317,7 @@ do
         table.sort(children,function(a,b) return a.LayoutOrder<b.LayoutOrder end)
         local pending,serial=nil,0
         for _,child in ipairs(children) do
-            if child.Name=="SectionHeader" or name=="Config" or child.Size.Y.Offset>80 then
+            if child.Name=="SectionHeader" or child.Name=="DropdownCard" or name=="Config" or child.Size.Y.Offset>80 then
                 pending=nil;serial+=1;child.LayoutOrder=serial
             else
                 if not pending then
