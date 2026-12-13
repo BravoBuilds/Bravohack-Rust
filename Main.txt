@@ -861,9 +861,9 @@ do
         Lootbags=false, Crops=false, Vehicles=false, Ores=false, Airdrops=false,
         Names=true, Distance=true, Health=true, Boxes=false, SkeletonGlow=true, SkeletonVisibility=false,
         SkeletonThickness=2, SkeletonJoints=true, ChamsOpacity=35, ESPDistance=1000, ObjectDistance=600, ESPHz=30, MaxObjects=150,
-        AimAssist=false, AimAlwaysOn=false, AimSnap=true, AimLock=true, AimTeamCheck=true, AimWallCheck=true,
+        AimAssist=false, AimAlwaysOn=true, AimUseCustomKey=false, AimSnap=true, AimLock=true, AimTeamCheck=true, AimWallCheck=true,
         AimPrediction=false, AimPredictionAmount=0.1, AimFOV=180, AimDistance=1000, AimSmooth=0.25, AimHead=true,
-        FOVCircle=false, Triggerbot=false, TriggerDelay=0.08, TriggerCooldown=0.2, TriggerFOV=12,
+        FOVCircle=false, Triggerbot=false, TriggerAlwaysOn=true, TriggerMouse1=false, TriggerDelay=0.08, TriggerCooldown=0.2, TriggerFOV=12,
         Crosshair=false, CrosshairSize=8,
         Freecam=false, FreecamSpeed=55, FreecamSensitivity=0.28, CameraFOV=70, CustomFOV=false,
         Fullbright=false, RemoveFog=false, DisableShadows=false, ReduceParticles=false, ParticleReduction=75,
@@ -1157,7 +1157,7 @@ do
         bindButtons[id]=b
         connect(b.Activated,function()
             if not eligible() then return end
-            listening=listening==id and nil or id
+            if listening==id then listening=nil else listening=id end
             syncBindings()
         end)
         return b
@@ -1735,8 +1735,10 @@ do
         crossV.Size=UDim2.fromOffset(2,options.CrosshairSize*2)
         cross.Visible=options.Crosshair
         if State.MenuOpen or free or listening or UserInputService:GetFocusedTextBox() then locked=nil;triggerTarget=nil;return end
-        local aiming=options.AimAlwaysOn or isDown(CONFIG.Keybinds.AimActivation)
-        local triggering=isDown(CONFIG.Keybinds.TriggerActivation)
+        local aimBinding=options.AimUseCustomKey and CONFIG.Keybinds.AimActivation or Enum.UserInputType.MouseButton2
+        local aiming=options.AimAlwaysOn or isDown(aimBinding)
+        local triggering=(options.TriggerAlwaysOn or isDown(CONFIG.Keybinds.TriggerActivation))
+            and (not options.TriggerMouse1 or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1))
         local now=os.clock()
         if options.AimAssist and aiming then
             if now>=nextAimScan then
@@ -1903,8 +1905,9 @@ do
 
     section("Combat","AIM ASSIST")
     toggle("Combat","AimAssist","Aim Assist")
-    bindRow("Combat","Aim activation key","AimActivation","hold",Enum.UserInputType.MouseButton2)
     toggle("Combat","AimAlwaysOn","Always on")
+    toggle("Combat","AimUseCustomKey","Use custom activation key")
+    bindRow("Combat","Aim activation key","AimActivation","hold",nil)
     toggle("Combat","AimSnap","Instant snap")
     toggle("Combat","AimLock","Target lock")
     toggle("Combat","AimTeamCheck","Team check")
@@ -1918,7 +1921,9 @@ do
     toggle("Combat","FOVCircle","FOV circle")
     section("Combat","TRIGGER / RETICLE")
     toggle("Combat","Triggerbot","Triggerbot (requires input API)")
-    bindRow("Combat","Trigger activation key","TriggerActivation","hold",Enum.KeyCode.LeftAlt)
+    toggle("Combat","TriggerAlwaysOn","Triggerbot always on")
+    bindRow("Combat","Trigger activation key","TriggerActivation","hold",nil)
+    toggle("Combat","TriggerMouse1","Only while holding Mouse1")
     slider("Combat","TriggerFOV","Trigger radius (pixels)",2,40,1)
     slider("Combat","TriggerDelay","Trigger delay (s)",0,0.5,0.01)
     slider("Combat","TriggerCooldown","Trigger cooldown (s)",0.05,1,0.05)
